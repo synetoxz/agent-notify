@@ -127,7 +127,7 @@ func TestThreadNotFoundRecreates(t *testing.T) {
 		t.Fatalf("r1=%d r2=%d creates=%d", r1.ThreadID, r2.ThreadID, len(f.Calls("createForumTopic")))
 	}
 	st, _ := store.Open(path, "")
-	if id, _ := st.Get("t"); id != r2.ThreadID {
+	if id, _ := st.TopicID("-1001", "t"); id != r2.ThreadID {
 		t.Fatalf("store=%d want %d", id, r2.ThreadID)
 	}
 }

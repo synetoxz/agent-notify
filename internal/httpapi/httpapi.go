@@ -140,7 +140,7 @@ func source(r *http.Request) string {
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
-	out := map[string]any{"ok": true, "configured": s.Notify.ChatID() != ""}
+	out := map[string]any{"ok": true, "configured": s.Notify.Configured()}
 	if s.Poller != nil {
 		out["poller"] = s.Poller.Status()
 	}

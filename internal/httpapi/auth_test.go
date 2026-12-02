@@ -40,7 +40,7 @@ func setupKeys(t *testing.T) (*httptest.Server, *store.Store) {
 
 func newKey(t *testing.T, st *store.Store, scopes ...string) (*store.AgentKey, string) {
 	t.Helper()
-	tm := &store.Team{Slug: "equipo-" + scopes[0], Name: "Equipo"}
+	tm := &store.Team{Slug: "equipo-" + scopes[0], Name: "Equipo", ChatID: "-1001"}
 	if err := st.CreateTeam(tm, time.Now()); err != nil {
 		t.Fatal(err)
 	}

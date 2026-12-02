@@ -57,3 +57,34 @@ INSERT INTO questions(id, chat_id, question, status, created_at, expires_at)
 		s.Close()
 	}
 }
+
+// Los temas de la tabla anterior se copian al chat de default, también cuando
+// el chat llega después (modo configuración), sin pisar los ya existentes.
+func TestBootstrapCopiesLegacyTopics(t *testing.T) {
+	s := openTemp(t)
+	defer s.Close()
+	if err := s.Set("deploys", 24); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if r, err := s.BootstrapDefault("", nil, now); err != nil || r.TopicsCopied != 0 {
+		t.Fatalf("sin chat: %+v %v, no debe copiar", r, err)
+	}
+	r, err := s.BootstrapDefault("-1001", nil, now)
+	if err != nil || r.TopicsCopied != 1 {
+		t.Fatalf("con chat: %+v %v, quiero 1 copiado", r, err)
+	}
+	if id, ok := s.TopicID("-1001", "deploys"); !ok || id != 24 {
+		t.Errorf("TopicID = %d %v, quiero 24", id, ok)
+	}
+	// Un tema recreado después no se pisa con el viejo.
+	if err := s.SetTopic("-1001", "deploys", 99); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.BootstrapDefault("-1001", nil, now); err != nil || r.TopicsCopied != 0 {
+		t.Fatalf("tercer arranque: %+v %v", r, err)
+	}
+	if id, _ := s.TopicID("-1001", "deploys"); id != 99 {
+		t.Errorf("TopicID = %d, quiero 99 (no se pisa)", id)
+	}
+}

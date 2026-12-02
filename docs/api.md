@@ -44,7 +44,8 @@ Si falta, no coincide o la llave está revocada, la respuesta es `401`. Si la ll
 ```
 
 - **`status`:** default `info`. Define el emoji del encabezado: ✅ ❌ ℹ️ ⏳.
-- **`topic`:** si viene, se manda a ese tema, y el tema se crea si no existe. Vacío o `General` manda al tema General.
+- **Destino:** el chat del equipo de la llave (con el token admin, el del equipo `default`, o `TELEGRAM_CHAT_ID` si no hay equipos). Un equipo sin chat responde `503`.
+- **`topic`:** si viene, se manda a ese tema, y el tema se crea si no existe. Si no viene y el `project` tiene una ruta en el equipo, se usa el tema de esa ruta. Si no, va al tema General.
 - **`silent`:** si es `true`, el mensaje llega sin sonido.
 - **Formato:** HTML. Todo el texto de entrada se escapa. Si excede 4096 caracteres, se trunca con `…(truncado)`.
 

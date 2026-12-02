@@ -198,12 +198,13 @@ func humanTTL(d time.Duration) string {
 
 // Ask publica la pregunta y regresa su estado inicial (pending).
 func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Question, error) {
-	if s.sender.ChatID() == "" {
-		return nil, notify.ErrNotConfigured
-	}
 	team := r.TeamID
 	if team == "" {
 		team = s.defaultTeam()
+	}
+	dest, err := s.sender.Route(team, r.Project, r.Topic)
+	if err != nil {
+		return nil, err
 	}
 	if len(s.approvers(team)) == 0 {
 		return nil, fmt.Errorf("%w: nadie puede responder en este equipo; agrega aprobadores (o TELEGRAM_ALLOWED_USER_IDS)", ErrInvalid)
@@ -214,8 +215,8 @@ func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Que
 	}
 	now := s.now()
 	q := &store.Question{
-		ID: newID(), ChatID: s.sender.ChatID(), Question: r.Question, Options: r.Options, AllowText: allowText,
-		Agent: r.Agent, Project: r.Project, Host: r.Host, Topic: r.Topic, Status: store.StatusPending,
+		ID: newID(), ChatID: dest.ChatID, Question: r.Question, Options: r.Options, AllowText: allowText,
+		Agent: r.Agent, Project: r.Project, Host: r.Host, Topic: dest.Topic, Status: store.StatusPending,
 		CreatedAt: now, ExpiresAt: now.Add(ttl), TeamID: team,
 	}
 	// Se inserta antes de enviar: un clic muy rápido ya encuentra la pregunta.
@@ -241,7 +242,7 @@ func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Que
 		params.ReplyMarkup = telegram.ForceReply{ForceReply: true, InputFieldPlaceholder: "Tu respuesta"}
 	}
 
-	msgID, threadID, err := s.sender.Send(ctx, r.Topic, params)
+	msgID, threadID, err := s.sender.Send(ctx, dest, params)
 	if err != nil {
 		_, _ = s.st.Resolve(q.ID, store.StatusCancelled)
 		s.log.Error("ask", "source", source, "agent", r.Agent, "project", r.Project, "ok", false, "error", err.Error())
@@ -463,7 +464,7 @@ func (s *Service) handleCallback(ctx context.Context, c *telegram.CallbackQuery)
 			_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "Esta pregunta no acepta texto libre.", false)
 			return
 		}
-		prompt, _, err := s.sender.Send(ctx, q.Topic, telegram.SendParams{
+		prompt, _, err := s.sender.Send(ctx, notify.Dest{ChatID: q.ChatID, Topic: q.Topic}, telegram.SendParams{
 			Text:            "✍️ Escribe tu respuesta (reply a este mensaje):\n<i>" + notify.Escape(short(q.Question, 120)) + "</i>",
 			ParseMode:       "HTML",
 			ReplyMarkup:     telegram.ForceReply{ForceReply: true, InputFieldPlaceholder: "Tu respuesta"},

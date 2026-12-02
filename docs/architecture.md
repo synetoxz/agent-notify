@@ -87,6 +87,8 @@ El límite de Telegram (4096) se mide en unidades UTF-16 del **texto visible**. 
 
 ### Temas
 
+Los temas se guardan por `(chat, nombre)` en `chat_topics`, porque cada equipo puede tener su propio grupo. Los temas de versiones anteriores (tabla `topics`) se copian al chat de `default` al arrancar, sin borrar la tabla original.
+
 Hay un mutex que serializa la creación de temas, para no crear duplicados cuando llegan mensajes concurrentes. Si Telegram responde `message thread not found` (porque alguien borró el tema), el servicio lo recrea y reintenta una sola vez.
 
 ### Reintentos hacia Telegram

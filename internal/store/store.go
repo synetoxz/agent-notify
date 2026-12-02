@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS agent_keys (
   revoked_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS agent_keys_team ON agent_keys(team_id);
+CREATE TABLE IF NOT EXISTS chat_topics (
+  chat_id   TEXT NOT NULL,
+  name      TEXT NOT NULL,
+  thread_id INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, name)
+);
 `
 
 // Open abre (o crea) la base. Si existe legacyJSON (el topics.json de la v1) y
@@ -160,6 +166,32 @@ func (s *Store) migrateJSON(path string) error {
 
 // ---------- topics ----------
 
+// Temas por chat (chat_topics). Con equipos, cada uno puede tener su propio
+// grupo, así que el mismo nombre de tema puede existir en varios chats.
+
+// TopicID regresa el thread del tema en ese chat.
+func (s *Store) TopicID(chatID, name string) (int, bool) {
+	var id int
+	err := s.db.QueryRow(`SELECT thread_id FROM chat_topics WHERE chat_id = ? AND name = ?`, chatID, name).Scan(&id)
+	return id, err == nil
+}
+
+// SetTopic guarda (o reemplaza) el thread del tema en ese chat.
+func (s *Store) SetTopic(chatID, name string, threadID int) error {
+	_, err := s.db.Exec(`INSERT INTO chat_topics(chat_id, name, thread_id) VALUES(?, ?, ?)
+		ON CONFLICT(chat_id, name) DO UPDATE SET thread_id = excluded.thread_id`, chatID, name, threadID)
+	return err
+}
+
+// DeleteTopicIf borra la entrada solo si sigue apuntando a threadID.
+func (s *Store) DeleteTopicIf(chatID, name string, threadID int) error {
+	_, err := s.db.Exec(`DELETE FROM chat_topics WHERE chat_id = ? AND name = ? AND thread_id = ?`, chatID, name, threadID)
+	return err
+}
+
+// Get, Set y DeleteIf operan la tabla topics de versiones anteriores (un solo
+// chat). Solo se usan para importar topics.json; el bootstrap la copia a
+// chat_topics con el chat del equipo default.
 func (s *Store) Get(topic string) (int, bool) {
 	var id int
 	err := s.db.QueryRow(`SELECT thread_id FROM topics WHERE name = ?`, topic).Scan(&id)

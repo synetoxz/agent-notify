@@ -9,6 +9,7 @@
 //     se agregan como aprobadores. Nunca borra miembros ni cambia roles ni un
 //     chat ya configurado: eso se administra desde la CLI o el backoffice.
 //   - Las preguntas sin equipo (de versiones anteriores) se asignan a `default`.
+//   - Los temas de la tabla anterior (un solo chat) se copian al chat de `default`.
 //   - Si hay equipos pero ninguno es `default`, no toca nada.
 package store
 
@@ -27,6 +28,7 @@ type BootstrapResult struct {
 	ChatSet      bool // se le puso el chat del entorno a un default sin chat
 	AddedMembers int  // aprobadores agregados desde el entorno
 	Adopted      int  // preguntas sin equipo (versiones anteriores) asignadas a default
+	TopicsCopied int  // temas de la tabla anterior copiados al chat de default
 }
 
 // BootstrapDefault crea o completa el equipo default. Todo va en una
@@ -83,6 +85,24 @@ func (s *Store) BootstrapDefault(chatID string, approvers map[int64]bool, now ti
 	}
 	if n, _ := r.RowsAffected(); n > 0 {
 		res.Adopted = int(n)
+	}
+
+	// Los temas de versiones anteriores (tabla topics, un solo chat) son del
+	// chat de default. Se copian sin borrar el original (permite volver a la
+	// versión anterior); OR IGNORE respeta los que ya existen en chat_topics.
+	defChat := curChat
+	if res.Created || res.ChatSet {
+		defChat = chatID
+	}
+	if defChat != "" {
+		r, err := tx.Exec(`INSERT OR IGNORE INTO chat_topics(chat_id, name, thread_id)
+			SELECT ?, name, thread_id FROM topics`, defChat)
+		if err != nil {
+			return res, err
+		}
+		if n, _ := r.RowsAffected(); n > 0 {
+			res.TopicsCopied = int(n)
+		}
 	}
 
 	// Orden ascendente para que el resultado sea determinista.

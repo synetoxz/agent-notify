@@ -78,7 +78,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
 	if boot != (store.BootstrapResult{}) {
-		log.Info("bootstrap", "team", "default", "created", boot.Created, "chat_set", boot.ChatSet, "added_approvers", boot.AddedMembers, "adopted_questions", boot.Adopted)
+		log.Info("bootstrap", "team", "default", "created", boot.Created, "chat_set", boot.ChatSet, "added_approvers", boot.AddedMembers, "adopted_questions", boot.Adopted, "topics_copied", boot.TopicsCopied)
 	}
 
 	if cfg.ChatID == "" {

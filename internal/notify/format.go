@@ -33,6 +33,9 @@ type Request struct {
 	Host    string `json:"host,omitempty"`
 	Topic   string `json:"topic,omitempty"`
 	Silent  bool   `json:"silent,omitempty"`
+
+	// TeamID lo fija el servidor a partir de la llave; nunca viene del cliente.
+	TeamID string `json:"-"`
 }
 
 var ErrInvalid = errors.New("solicitud inválida")

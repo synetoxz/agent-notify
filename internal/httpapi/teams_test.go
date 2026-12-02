@@ -40,7 +40,7 @@ func setupTeams(t *testing.T) *teamEnv {
 	now := time.Now()
 	e := &teamEnv{st: st}
 	for i, tg := range []int64{100, 200} {
-		tm := &store.Team{Slug: []string{"a", "b"}[i], Name: "Equipo"}
+		tm := &store.Team{Slug: []string{"a", "b"}[i], Name: "Equipo", ChatID: []string{"-1002", "-1003"}[i]}
 		if err := st.CreateTeam(tm, now); err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +187,7 @@ func TestTeamApproversInTelegram(t *testing.T) {
 // Un equipo sin aprobadores no puede preguntar: nadie podría responder.
 func TestAskTeamWithoutApprovers(t *testing.T) {
 	e := setupTeams(t)
-	tm := &store.Team{Slug: "vacio", Name: "Vacío"}
+	tm := &store.Team{Slug: "vacio", Name: "Vacío", ChatID: "-1004"}
 	if err := e.st.CreateTeam(tm, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -202,3 +202,24 @@ func TestAskTeamWithoutApprovers(t *testing.T) {
 }
 
 func decodeJSON(resp *http.Response, v any) error { return json.NewDecoder(resp.Body).Decode(v) }
+
+// La pregunta sale al chat del equipo de la llave y la respuesta libre
+// (reply en ese chat) la encuentra ahí.
+func TestQuestionRoutedToTeamChat(t *testing.T) {
+	e := setupTeams(t)
+	resp, m := post(t, e.srv.URL+"/questions", "Bearer "+e.keyB, `{"question":"¿Nombre?"}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("crear: %d %v", resp.StatusCode, m)
+	}
+	q, _ := e.st.GetQuestion(m["id"].(string))
+	if q.ChatID != "-1003" {
+		t.Fatalf("chat de la pregunta = %s, quiero -1003 (equipo B)", q.ChatID)
+	}
+	ctx := context.Background()
+	e.asks.HandleUpdate(ctx, telegram.Update{Message: &telegram.Message{
+		MessageID: 999, From: &telegram.User{ID: 200}, Chat: &telegram.Chat{ID: -1003}, Text: "Ana",
+		ReplyToMessage: &telegram.Message{MessageID: q.MessageID}}})
+	if got, _ := e.st.GetQuestion(q.ID); got.Status != store.StatusAnswered || got.AnswerText != "Ana" {
+		t.Fatalf("status=%s text=%q, quiero respondida con texto", got.Status, got.AnswerText)
+	}
+}
