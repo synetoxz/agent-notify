@@ -15,9 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
+	"atc/internal/notify"
+	"atc/internal/store"
+	"atc/internal/telegram"
 )
 
 const (

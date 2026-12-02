@@ -1,11 +1,11 @@
 ---
 name: telegram-notify
-description: Avisarle al usuario por Telegram (vía el servicio agent-notify de tu red local) y preguntarle decisiones con opciones cuya respuesta puedes leer (tg-ask / tools MCP ask, get_answer, ack_answer). Úsalo proactivamente al terminar una tarea larga que pidió, al bloquearte o al necesitar una decisión/aprobación suya mientras no atiende la sesión, y siempre que diga "avísame", "notifícame", "pregúntame por Telegram" o "mándame un mensaje cuando termines". No lo uses por cada paso ni en tareas cortas donde el usuario está presente.
+description: Avisarle al usuario por Telegram (vía el servicio ATC de tu red local) y preguntarle decisiones con opciones cuya respuesta puedes leer (tg-ask / tools MCP ask, get_answer, ack_answer). Úsalo proactivamente al terminar una tarea larga que pidió, al bloquearte o al necesitar una decisión/aprobación suya mientras no atiende la sesión, y siempre que diga "avísame", "notifícame", "pregúntame por Telegram" o "mándame un mensaje cuando termines". No lo uses por cada paso ni en tareas cortas donde el usuario está presente.
 ---
 
-# Notificar por Telegram (agent-notify)
+# Notificar por Telegram (ATC)
 
-El servicio [`agent-notify`](https://github.com/synetoxz/agent-notify) corre en tu red local y reenvía al grupo de Telegram del usuario. La URL y el token están en `~/.config/agent-notify/env` (instalado con `client/install.sh`).
+El servicio **ATC** (antes agent-notify; [github.com/synetoxz/atc](https://github.com/synetoxz/atc)) corre en tu red local y reenvía al grupo de Telegram del usuario. La URL y el token están en `~/.config/atc/env` (instalado con `client/install.sh`; si solo existe el archivo viejo `~/.config/agent-notify/env`, también se lee).
 
 ## Cuándo
 
@@ -22,7 +22,7 @@ El servicio [`agent-notify`](https://github.com/synetoxz/agent-notify) corre en 
 
 1. **Si la tool MCP `notify` está disponible** (servidor `notify`), úsala:
    `notify(message=…, status=…, title=…, project=…, agent="claude-code")`.
-2. **Si no**, usa el CLI con Bash (ya instalado en `~/.local/bin`, config en `~/.config/agent-notify/env`):
+2. **Si no**, usa el CLI con Bash (ya instalado en `~/.local/bin`, config en `~/.config/atc/env`):
 
 ```bash
 tg-notify -s success -a claude-code -t "Título corto" "Mensaje"
@@ -63,7 +63,7 @@ Reglas:
 ## Qué escribir
 
 Breve y accionable; el usuario lo lee en el celular.
-- **Título**: qué pasó, en 3-6 palabras ("Deploy de agent-notify listo", "Necesito tu decisión").
+- **Título**: qué pasó, en 3-6 palabras ("Deploy de atc listo", "Necesito tu decisión").
 - **Mensaje**: 1-4 líneas: resultado o qué necesitas, y dónde (repo/rama/PR/archivo). Si esperas una decisión, plantea la pregunta concreta y las opciones.
 - Escribe en el idioma del usuario (español).
 
@@ -71,4 +71,4 @@ Breve y accionable; el usuario lo lee en el celular.
 
 - Incluir secretos, tokens, contraseñas, `.env` ni datos personales o de clientes en el mensaje.
 - Mandar logs completos o diffs: resume.
-- Leer o imprimir el `NOTIFY_API_TOKEN` en la conversación.
+- Leer o imprimir el `ATC_API_TOKEN` en la conversación.

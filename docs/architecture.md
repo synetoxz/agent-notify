@@ -3,7 +3,7 @@
 ## Paquetes
 
 ```
-cmd/agent-notify/        main: subcomandos serve | whoami | healthcheck | version
+cmd/atc/        main: subcomandos serve | whoami | healthcheck | version
 internal/config/         lee y valida el entorno
 internal/telegram/       cliente mínimo de la Bot API (sin librerías de bots)
   telegramtest/          mock HTTP de la Bot API para tests

@@ -4,7 +4,7 @@ Guía para agentes de código (y humanos) que **modifican** este repo. Si lo que
 
 ## Qué es
 
-Un servicio HTTP en Go (`cmd/agent-notify`) que manda avisos y preguntas con botones a un grupo de Telegram y entrega las respuestas a los agentes (por HTTP, MCP y las CLIs). El diseño y sus decisiones están en [docs/architecture.md](docs/architecture.md).
+Un servicio HTTP en Go (`cmd/atc`, *Agent Traffic Control*; antes se llamaba `agent-notify`) que manda avisos y preguntas con botones a un grupo de Telegram y entrega las respuestas a los agentes (por HTTP, MCP y las CLIs). El diseño y sus decisiones están en [docs/architecture.md](docs/architecture.md).
 
 ## Flujo de trabajo: todo en Docker
 
@@ -12,7 +12,7 @@ No asumas que Go está instalado. Compila y prueba con Docker:
 
 ```bash
 docker build --target test .          # go vet + go test -race ./...
-docker build -t agent-notify:dev .     # imagen final
+docker build -t atc:dev .     # imagen final
 ```
 
 Para iterar rápido con una caché de módulos:
@@ -60,5 +60,5 @@ La CI (`.github/workflows/test.yml`) corre lo mismo.
 | Agregar un campo a las preguntas | `internal/ask/ask.go`, `internal/ask/view.go`, `internal/store/store.go` |
 | Agregar una ruta HTTP | `internal/httpapi/httpapi.go` |
 | Agregar una tool MCP | `internal/mcpserver/mcpserver.go` |
-| Agregar una variable de entorno | `internal/config/config.go`, `.env.example`, README (tabla de configuración) |
+| Agregar una variable de entorno | `internal/config/config.go`, `.env.example`, README (tabla de configuración). Si la renombras, mantén compatibilidad con el nombre viejo vía `envCompat` (ver `ATC_*` vs `NOTIFY_*`) |
 | Cambiar la CLI | `client/tg-notify`, `client/tg-ask` (bash 3.2 compatible: macOS) |

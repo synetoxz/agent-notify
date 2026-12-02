@@ -21,7 +21,7 @@ var ErrForbidden = errors.New("sin permiso")
 
 // Identity es el resultado de autenticar una petición.
 type Identity struct {
-	Admin   bool     // NOTIFY_API_TOKEN: todos los equipos y permisos
+	Admin   bool     // ATC_API_TOKEN: todos los equipos y permisos
 	KeyID   string   // id de la llave de agente (vacío si Admin)
 	KeyName string   // nombre de la llave
 	TeamID  string   // equipo de la llave

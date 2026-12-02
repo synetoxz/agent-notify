@@ -10,7 +10,7 @@ El token puede ser:
 
 | Token | Puede |
 |---|---|
-| `NOTIFY_API_TOKEN` (administrador de la instancia) | Todo, incluido `/admin/*` |
+| `ATC_API_TOKEN` (administrador de la instancia) | Todo, incluido `/admin/*` |
 | Llave de agente `asn_…` | Solo lo que permiten sus scopes: `notify` para `POST /notify` y la tool `notify`; `ask` para `/questions` y las tools de preguntas |
 
 Si falta, no coincide o la llave está revocada, la respuesta es `401`. Si la llave no tiene el permiso, `403`; en MCP, un resultado con `isError`. Las llaves se crean con la CLI de administración ([docs/admin.md](admin.md)). Las peticiones y las respuestas son JSON, con un límite de 64 KB por petición.
@@ -147,7 +147,7 @@ pending ─┬─(clic o reply de un usuario autorizado)─▶ answered ─(ack)
 
 ## Administración
 
-Rutas solo para el token admin (`NOTIFY_API_TOKEN`); una llave de agente recibe `403`. `{team}` acepta el id o el slug del equipo. Errores: validación → `400`, conflicto (duplicado) → `409`, inexistente → `404`. Los cuerpos van en JSON snake_case y los tiempos en RFC 3339. El hash de una llave nunca se expone; el token de una llave solo se ve al crearla.
+Rutas solo para el token admin (`ATC_API_TOKEN`); una llave de agente recibe `403`. `{team}` acepta el id o el slug del equipo. Errores: validación → `400`, conflicto (duplicado) → `409`, inexistente → `404`. Los cuerpos van en JSON snake_case y los tiempos en RFC 3339. El hash de una llave nunca se expone; el token de una llave solo se ve al crearla.
 
 | Método y ruta | Cuerpo | Respuesta |
 |---|---|---|
@@ -181,7 +181,7 @@ Los roles válidos de un miembro son `admin`, `aprobador` y `observador`. Los co
 
 ### `GET /admin/seen?listen=N`
 
-Pone al lector a escuchar `N` segundos (máx. 80) y lista los chats y usuarios que vio. Es lo que usa `agent-notify whoami`.
+Pone al lector a escuchar `N` segundos (máx. 80) y lista los chats y usuarios que vio. Es lo que usa `atc whoami`.
 
 ## MCP
 
@@ -229,4 +229,4 @@ tg-ask [-o opción]... [-x] [-t título] [-p proyecto] [-T tema] [-a agente] [--
 - **Ctrl-C:** cancela la pregunta.
 - **Si el servicio se cae a la mitad:** reintenta hasta la expiración más 2 minutos.
 
-Ambos leen `NOTIFY_URL` y `NOTIFY_API_TOKEN` del entorno o de `~/.config/agent-notify/env`. `NOTIFY_AGENT` fija el agente por defecto.
+Ambos leen `ATC_URL` y `ATC_API_TOKEN` del entorno o de `~/.config/atc/env`. `ATC_AGENT` fija el agente por defecto. Compatibilidad: si esas variables no están, se usan las viejas `NOTIFY_URL`/`NOTIFY_API_TOKEN`/`NOTIFY_AGENT`, y si no existe `~/.config/atc/env` se lee `~/.config/agent-notify/env` (el archivo admite nombres viejos y nuevos).

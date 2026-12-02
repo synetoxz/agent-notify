@@ -1,6 +1,6 @@
-// Subcomandos de administración (agent-notify team|member|project|key):
-// llaman al servicio local (http://127.0.0.1:$NOTIFY_PORT) con el bearer
-// NOTIFY_API_TOKEN. Uso: docker compose exec agent-notify /agent-notify team list
+// Subcomandos de administración (atc team|member|project|key):
+// llaman al servicio local (http://127.0.0.1:$ATC_PORT) con el bearer
+// ATC_API_TOKEN. Uso: docker compose exec atc /atc team list
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"agent-notify/internal/config"
+	"atc/internal/config"
 )
 
 // runAdmin imprime los errores en stderr y sale con 1.
@@ -29,7 +29,7 @@ func runAdmin(cfg config.Config, cmd string, args []string) {
 
 func runAdminCmd(cfg config.Config, cmd string, args []string) error {
 	if cfg.APIToken == "" {
-		return errors.New("falta NOTIFY_API_TOKEN en .env")
+		return errors.New("falta ATC_API_TOKEN en .env")
 	}
 	sub := ""
 	if len(args) > 0 {
@@ -51,7 +51,7 @@ func runAdminCmd(cfg config.Config, cmd string, args []string) error {
 func adminUsage(cmd string) string {
 	switch cmd {
 	case "team":
-		return `Uso: agent-notify team <sub> [args]
+		return `Uso: atc team <sub> [args]
 
   list                     lista equipos
   create <slug> <nombre> [--chat <id>]   crea un equipo
@@ -60,7 +60,7 @@ func adminUsage(cmd string) string {
 
 `
 	case "member":
-		return `Uso: agent-notify member <sub> [args]
+		return `Uso: atc member <sub> [args]
 
   list <team>              lista miembros del equipo
   add <team> <nombre> [--tg <user_id>] [--role aprobador|admin|observador]   (default aprobador)
@@ -69,7 +69,7 @@ func adminUsage(cmd string) string {
 
 `
 	case "project":
-		return `Uso: agent-notify project <sub> [args]
+		return `Uso: atc project <sub> [args]
 
   list <team>              lista proyectos del equipo
   add <team> <nombre> [--topic t]   crea un proyecto
@@ -77,7 +77,7 @@ func adminUsage(cmd string) string {
 
 `
 	case "key":
-		return `Uso: agent-notify key <sub> [args]
+		return `Uso: atc key <sub> [args]
 
   list <team>              lista llaves del equipo (incluye revocadas)
   create <team> <nombre> [--scopes notify,ask]   crea una llave (default notify,ask)

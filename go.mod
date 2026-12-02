@@ -1,4 +1,4 @@
-module agent-notify
+module atc
 
 go 1.27
 

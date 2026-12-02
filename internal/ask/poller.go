@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
+	"atc/internal/store"
+	"atc/internal/telegram"
 )
 
 // Modos del poller.

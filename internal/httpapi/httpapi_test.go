@@ -14,13 +14,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"agent-notify/internal/ask"
-	"agent-notify/internal/httpapi"
-	"agent-notify/internal/mcpserver"
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
-	"agent-notify/internal/telegram/telegramtest"
+	"atc/internal/ask"
+	"atc/internal/httpapi"
+	"atc/internal/mcpserver"
+	"atc/internal/notify"
+	"atc/internal/store"
+	"atc/internal/telegram"
+	"atc/internal/telegram/telegramtest"
 )
 
 const apiToken = "0123456789abcdef0123456789abcdef" // gitleaks:allow (token de prueba, no es real)

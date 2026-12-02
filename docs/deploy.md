@@ -9,9 +9,9 @@
 ## Instalación
 
 ```bash
-git clone https://github.com/synetoxz/agent-notify.git ~/services/agent-notify
-cd ~/services/agent-notify
-cp .env.example .env && chmod 600 .env     # llena el token del bot y NOTIFY_API_TOKEN
+git clone https://github.com/synetoxz/atc.git ~/services/atc
+cd ~/services/atc
+cp .env.example .env && chmod 600 .env     # llena el token del bot y ATC_API_TOKEN
 docker compose up -d --build
 docker compose logs -f
 ```
@@ -20,7 +20,7 @@ Después sigue [telegram-setup.md](telegram-setup.md) para obtener `TELEGRAM_CHA
 
 ### Desde otra máquina (sin `git clone` en el host)
 
-`scripts/deploy.sh` copia el repo por `rsync` a `~/services/agent-notify` en un host SSH y levanta el servicio. **Nunca copia `.env`**: ese archivo se crea a mano en el host y solo vive ahí.
+`scripts/deploy.sh` copia el repo por `rsync` a `~/services/atc` en un host SSH y levanta el servicio. **Nunca copia `.env`**: ese archivo se crea a mano en el host y solo vive ahí.
 
 ```bash
 ./scripts/deploy.sh mi-host        # o DEPLOY_HOST=mi-host ./scripts/deploy.sh
@@ -35,8 +35,8 @@ La primera vez se detiene y te pide crear el `.env`.
 | Imagen | `gcr.io/distroless/static-debian12:nonroot`, unos 20 MB, sin shell |
 | Usuario | `65532` (no root) |
 | Filesystem | `read_only: true`, `cap_drop: [ALL]` y `no-new-privileges` |
-| Estado | Volumen `data` en `/data`: `agent-notify.db` (SQLite en modo WAL) |
-| Healthcheck | `/agent-notify healthcheck`, que consulta `GET /healthz` |
+| Estado | Volumen `data` en `/data`: `agent-notify.db` (SQLite en modo WAL; el nombre de archivo se conserva de la época en que el proyecto se llamaba agent-notify) |
+| Healthcheck | `/atc healthcheck`, que consulta `GET /healthz` |
 | Reinicio | `restart: unless-stopped`: vuelve solo tras reiniciar el host, si el servicio de Docker está habilitado |
 | Logs | JSON a stdout, con rotación de 10 MB × 3 archivos |
 
@@ -60,16 +60,71 @@ git pull && docker compose up -d --build      # en el host
 
 Las migraciones de estado son automáticas. Por ejemplo, la v1 guardaba los temas en `topics.json`; al arrancar se importan a SQLite y el archivo queda como `topics.json.migrated`.
 
+## Actualizar desde agent-notify
+
+El proyecto se renombró de `agent-notify` a `atc`. Con el nuevo `compose.yaml` el proyecto de
+Compose pasa a llamarse `atc`, así que **sin este paso Docker crearía un volumen nuevo y vacío**
+(el volumen de tus datos se llamaba `agent-notify_data`):
+
+1. **Trae tu `.env`.** Si desplegabas en `~/services/agent-notify`, mueve el `.env` al nuevo
+   destino (o ajusta tus scripts):
+
+   ```bash
+   mv ~/services/agent-notify/.env ~/services/atc/.env
+   ```
+
+2. **Conserva el volumen.** Pon en el `.env` del host:
+
+   ```bash
+   ATC_DATA_VOLUME=agent-notify_data
+   ```
+
+   `compose.yaml` declara el volumen con `name: ${ATC_DATA_VOLUME:-atc_data}`, así que con esa
+   variable el nuevo proyecto de Compose sigue usando tus datos. Docker no puede renombrar
+   volúmenes, así que apunta al existente con esta variable.
+
+3. **Baja el proyecto viejo sin borrar datos.** En el directorio viejo (donde vive el
+   `compose.yaml` con `name: agent-notify`):
+
+   ```bash
+   cd ~/services/agent-notify && docker compose -p agent-notify down    # SIN -v
+   ```
+
+   `down` sin `-v` conserva el volumen `agent-notify_data`.
+
+4. **Levanta el servicio nuevo:**
+
+   ```bash
+   cd ~/services/atc && docker compose up -d --build && docker compose logs -f
+   ```
+
+5. **Verifica el bootstrap.** En el log, la línea `bootstrap` del arranque **no** debe decir
+   `created:true` (eso significaría que arrancó con una base vacía):
+
+   ```bash
+   docker compose logs atc | grep bootstrap
+   # esperado: {"level":"INFO","msg":"bootstrap",…,"created":false,…}
+   # Si dice "created":true: STOP. Baja el contenedor, revisa el paso 2 y no mandes mensajes.
+   ```
+
+Si por accidente arrancó con un volumen nuevo vacío: baja el servicio, corrige
+`ATC_DATA_VOLUME` (o renombra el volumen), borra el volumen vacío que se creó y vuelve a subir.
+
+> Los clientes bash (`tg-notify`, `tg-ask`) y el hook siguen funcionando sin cambios: aceptan las
+> variables y el archivo de config viejos (`NOTIFY_*`, `~/.config/agent-notify/env`). Para pasar a
+> la config nueva, vuelve a correr `client/install.sh` (copia el archivo a `~/.config/atc/env` y
+> crea los symlinks `atc-notify`, `atc-ask` y `atc-claude-hook`).
+
 ## Respaldo y rollback
 
 ```bash
 # Respaldo del volumen y de la imagen actual, antes de actualizar
-docker run --rm -v agent-notify_data:/d:ro -v "$PWD/backups":/b alpine \
+docker run --rm -v atc_data:/d:ro -v "$PWD/backups":/b alpine \
   cp -a /d "/b/data-$(date +%Y%m%d-%H%M%S)"
-docker tag agent-notify:local agent-notify:prev
+docker tag atc:local atc:prev
 
 # Rollback a la imagen anterior
-docker tag agent-notify:prev agent-notify:local && docker compose up -d --no-build
+docker tag atc:prev atc:local && docker compose up -d --no-build
 ```
 
 Si el rollback cruza un cambio de esquema, restaura también el volumen desde el respaldo.
@@ -92,7 +147,7 @@ curl -s localhost:8787/healthz | jq        # incluye "configured" y el estado de
 | Síntoma | Qué revisar |
 |---|---|
 | Los clientes reciben `503 … falta TELEGRAM_CHAT_ID` | Estás en modo configuración: sigue [telegram-setup.md](telegram-setup.md) |
-| Los clientes reciben `401` | `NOTIFY_API_TOKEN` distinto entre el `.env` del host y `~/.config/agent-notify/env` del cliente |
+| Los clientes reciben `401` | `ATC_API_TOKEN` distinto entre el `.env` del host y la config del cliente (`~/.config/atc/env`, o `~/.config/agent-notify/env` en instalaciones viejas) |
 | `tg-notify` no falla, pero el aviso no llega | Revisa `~/.local/state/agent-notify/failed.log` en la máquina del agente |
 | Nadie puede responder las preguntas | `TELEGRAM_ALLOWED_USER_IDS` vacío o con otro id (ver el log `respuesta no autorizada`) |
 | Las respuestas tardan | ¿`POLL_INTERVAL_SECONDS` alto? ¿`poller.last_error` con algo? |

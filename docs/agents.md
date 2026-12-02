@@ -8,7 +8,7 @@ Hay tres formas de integrar un agente; elige según lo que soporte:
 | **MCP** (`/mcp`) | Agentes con soporte MCP: el agente ve las tools y decide cuándo usarlas |
 | **HTTP** | Integraciones propias. Ver [api.md](api.md) |
 
-En todos los casos necesitas la URL del servicio (`NOTIFY_URL`) y el bearer (`NOTIFY_API_TOKEN`).
+En todos los casos necesitas la URL del servicio (`ATC_URL`) y el bearer (`ATC_API_TOKEN`). En la CLI, las variables viejas `NOTIFY_URL`/`NOTIFY_API_TOKEN`/`NOTIFY_AGENT` y el archivo `~/.config/agent-notify/env` siguen valiendo para instalaciones que venían de agent-notify.
 
 ## Instalar los clientes
 
@@ -16,14 +16,14 @@ En cada máquina donde corren agentes:
 
 ```bash
 ./client/install.sh http://<host>:8787
-$EDITOR ~/.config/agent-notify/env      # NOTIFY_API_TOKEN=…  (el archivo queda con chmod 600)
+$EDITOR ~/.config/atc/env      # ATC_API_TOKEN=…  (el archivo queda con chmod 600)
 ```
 
 Esto instala en `~/.local/bin`:
 
 - `tg-notify`: manda un aviso. **Siempre sale con 0**. Si falla, escribe en `~/.local/state/agent-notify/failed.log`, para no romper hooks ni tareas.
 - `tg-ask`: pregunta y espera la respuesta.
-- `agent-notify-claude-hook`: el hook `Notification` de Claude Code.
+- `atc-claude-hook`: el hook `Notification` de Claude Code (el nombre viejo `agent-notify-claude-hook` queda como symlink para quien ya lo tenía configurado).
 
 Requisitos: `bash`, `curl` y `jq`. En macOS, `jq` se instala con `brew install jq`.
 
@@ -32,7 +32,7 @@ Requisitos: `bash`, `curl` y `jq`. En macOS, `jq` se instala con `brew install j
 Esta política funciona bien. Cópiala a las instrucciones de tus agentes (`CLAUDE.md`, `AGENTS.md`, reglas de Kiro, etc.):
 
 ```markdown
-## Notificaciones por Telegram (agent-notify)
+## Notificaciones por Telegram (ATC)
 - Avísame (`notify` o `tg-notify`) SOLO cuando: termines una tarea larga que pedí (success/error),
   estés bloqueado y no puedas seguir (error), o haya algo importante que deba saber (info).
 - Si necesitas una DECISIÓN mía y no estoy atendiendo la sesión, pregúntame (`ask` o `tg-ask`)
@@ -48,9 +48,9 @@ Esta política funciona bien. Cópiala a las instrucciones de tus agentes (`CLAU
 ### MCP
 
 ```bash
-source ~/.config/agent-notify/env
-claude mcp add --transport http --scope user notify "$NOTIFY_URL/mcp" \
-  --header "Authorization: Bearer $NOTIFY_API_TOKEN"
+source ~/.config/atc/env
+claude mcp add --transport http --scope user notify "$ATC_URL/mcp" \
+  --header "Authorization: Bearer $ATC_API_TOKEN"
 claude mcp list        # notify: … ✔ Connected
 ```
 
@@ -64,7 +64,7 @@ Se dispara cuando Claude Code espera tu permiso o tu input. Agrégalo a `~/.clau
 {
   "hooks": {
     "Notification": [
-      { "hooks": [ { "type": "command", "command": "~/.local/bin/agent-notify-claude-hook" } ] }
+      { "hooks": [ { "type": "command", "command": "~/.local/bin/atc-claude-hook" } ] }
     ]
   }
 }
@@ -97,14 +97,14 @@ En `~/.config/opencode/opencode.json`. En el formato actual (V2), los servidores
         "type": "remote",
         "url": "http://<host>:8787/mcp",
         "oauth": false,
-        "headers": { "Authorization": "Bearer {env:NOTIFY_API_TOKEN}" }
+        "headers": { "Authorization": "Bearer {env:ATC_API_TOKEN}" }
       }
     }
   }
 }
 ```
 
-`NOTIFY_API_TOKEN` tiene que estar en el entorno donde arranca opencode. Si falta, `{env:…}` se sustituye por una cadena vacía y el servicio responde 401.
+`ATC_API_TOKEN` tiene que estar en el entorno donde arranca opencode. Si falta, `{env:…}` se sustituye por una cadena vacía y el servicio responde 401.
 
 ## Kiro
 
@@ -119,14 +119,14 @@ ssh -N -L 8787:localhost:8787 <host>
   "mcpServers": {
     "notify": {
       "url": "http://localhost:8787/mcp",
-      "headers": { "Authorization": "Bearer ${NOTIFY_API_TOKEN}" },
+      "headers": { "Authorization": "Bearer ${ATC_API_TOKEN}" },
       "autoApprove": ["notify"]
     }
   }
 }
 ```
 
-Kiro solo expande las variables de entorno aprobadas, en el ajuste *Mcp Approved Env Vars*. Si `NOTIFY_API_TOKEN` no está aprobada, pon el token literal y protege el archivo con `chmod 600`.
+Kiro solo expande las variables de entorno aprobadas, en el ajuste *Mcp Approved Env Vars*. Si `ATC_API_TOKEN` no está aprobada, pon el token literal y protege el archivo con `chmod 600`.
 
 Kiro también puede usar la CLI (`tg-notify`, `tg-ask`) desde su terminal, sin MCP.
 

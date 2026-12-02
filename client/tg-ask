@@ -13,18 +13,22 @@
 # Ctrl-C cancela la pregunta en Telegram.
 set -uo pipefail
 
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/agent-notify/env"
-_env_url="${NOTIFY_URL:-}"; _env_tok="${NOTIFY_API_TOKEN:-}"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/atc/env"
+CONF_LEGACY="${XDG_CONFIG_HOME:-$HOME/.config}/agent-notify/env"
+# Se aceptan las variables nuevas (ATC_*) y las viejas (NOTIFY_*) de agent-notify.
+_env_url="${ATC_URL:-${NOTIFY_URL:-}}"; _env_tok="${ATC_API_TOKEN:-${NOTIFY_API_TOKEN:-}}"
+_env_agent="${ATC_AGENT:-${NOTIFY_AGENT:-}}"
 # shellcheck disable=SC1090
-[[ -r "$CONF" ]] && source "$CONF"
-NOTIFY_URL="${_env_url:-${NOTIFY_URL:-http://localhost:8787}}"
-NOTIFY_URL="${NOTIFY_URL%/}"
-NOTIFY_API_TOKEN="${_env_tok:-${NOTIFY_API_TOKEN:-}}"
+if [[ -r "$CONF" ]]; then source "$CONF"
+elif [[ -r "$CONF_LEGACY" ]]; then source "$CONF_LEGACY"; fi
+ATC_URL="${_env_url:-${ATC_URL:-${NOTIFY_URL:-http://localhost:8787}}}"
+ATC_URL="${ATC_URL%/}"
+ATC_API_TOKEN="${_env_tok:-${ATC_API_TOKEN:-${NOTIFY_API_TOKEN:-}}}"
 
 die() { echo "tg-ask: $2" >&2; exit "$1"; }
 usage() { sed -n '4,15p' "$0" | sed 's/^# \{0,3\}//'; exit 4; }
 
-opts=() allow_text="" title="" project="" topic="" agent="${NOTIFY_AGENT:-}" ttl=0 json=false ack=true
+opts=() allow_text="" title="" project="" topic="" agent="${_env_agent:-${ATC_AGENT:-${NOTIFY_AGENT:-}}}" ttl=0 json=false ack=true
 while [[ $# -gt 0 ]]; do
   case $1 in
     -o) opts+=("${2:?}"); shift 2 ;;
@@ -45,7 +49,7 @@ done
 question="$*"
 [[ -z "${question//[[:space:]]/}" ]] && usage
 command -v jq >/dev/null 2>&1 || die 4 "jq no está instalado"
-[[ -z "$NOTIFY_API_TOKEN" ]] && die 3 "falta NOTIFY_API_TOKEN (en el entorno o en $CONF)"
+[[ -z "$ATC_API_TOKEN" ]] && die 3 "falta ATC_API_TOKEN (o NOTIFY_API_TOKEN) (en el entorno o en $CONF)"
 [[ "$ttl" =~ ^[0-9]+$ ]] || die 4 "--ttl debe ser un número de segundos"
 
 if [[ -z "$project" ]]; then
@@ -57,9 +61,9 @@ host=$(hostname -s 2>/dev/null || hostname)
 api() {
   local data=()
   [[ -n "${3:-}" ]] && data=(--data-binary "$3")
-  printf 'Authorization: Bearer %s\n' "$NOTIFY_API_TOKEN" |
+  printf 'Authorization: Bearer %s\n' "$ATC_API_TOKEN" |
     curl -sS --max-time "${4:-10}" -X "$1" -H @- -H 'Content-Type: application/json' \
-      ${data[@]+"${data[@]}"} -w '\n%{http_code}' "$NOTIFY_URL$2" 2>/dev/null
+      ${data[@]+"${data[@]}"} -w '\n%{http_code}' "$ATC_URL$2" 2>/dev/null
 }
 
 body=$(jq -n --arg q "$question" --arg title "$title" --arg agent "$agent" --arg project "$project" \
@@ -72,7 +76,7 @@ body=$(jq -n --arg q "$question" --arg title "$title" --arg agent "$agent" --arg
    + (if $allow == "true" then {allow_text:true} else {} end)
    + (if $ttl > 0 then {ttl_seconds:$ttl} else {} end)' --args ${opts[@]+"${opts[@]}"})
 
-out=$(api POST /questions "$body") || die 3 "el servicio no responde en $NOTIFY_URL"
+out=$(api POST /questions "$body") || die 3 "el servicio no responde en $ATC_URL"
 code=${out##*$'\n'}; resp=${out%$'\n'*}
 [[ "$code" == "201" ]] || die 3 "no se pudo crear la pregunta (HTTP $code): $(jq -r '.error // empty' <<<"$resp" 2>/dev/null)"
 id=$(jq -r .id <<<"$resp")

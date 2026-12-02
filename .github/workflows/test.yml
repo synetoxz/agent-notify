@@ -16,6 +16,6 @@ jobs:
       - name: go vet + go test -race (en Docker, contra un mock de Telegram)
         run: docker build --target test .
       - name: build de la imagen final
-        run: docker build -t agent-notify:ci .
+        run: docker build -t atc:ci .
       - name: shellcheck de los clientes
         run: shellcheck -S warning client/tg-notify client/tg-ask client/install.sh client/hooks/claude-notification.sh scripts/deploy.sh

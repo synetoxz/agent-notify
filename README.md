@@ -1,8 +1,10 @@
-# agent-notify
+# ATC
 
 **Notificaciones y decisiones por Telegram para tus agentes de código.**
 
-`agent-notify` es un servicio pequeño en Go que corre en Docker dentro de tu red local. Tus agentes (Claude Code, opencode, Kiro, scripts…) lo usan para:
+ATC (*Agent Traffic Control*) es un servicio pequeño en Go que corre en Docker dentro de tu red local. La metáfora: tus agentes son vuelos que reportan su estado y piden autorización; tu equipo humano es la torre de control que decide. Antes se llamaba `agent-notify`; el renombrado mantiene compatibilidad (ver [Configuración](#configuración)).
+
+Tus agentes (Claude Code, opencode, Kiro, scripts…) lo usan para:
 
 - **Avisarte** cuando terminan una tarea, se bloquean o esperan permiso.
 - **Preguntarte** con botones (o texto libre) y **leer tu respuesta** para seguir trabajando, aunque no estés frente a la computadora.
@@ -32,7 +34,7 @@ Todo el tráfico sale hacia `api.telegram.org`: no hay webhook, ni puertos abier
 ```
  agentes en tu red                      host con Docker                       Telegram
 ┌──────────────────┐  HTTP + Bearer   ┌──────────────────────────┐  HTTPS   ┌─────────────┐
-│ tg-notify/tg-ask │ ───────────────▶ │ agent-notify :8787       │ ───────▶ │ Bot API     │
+│ tg-notify/tg-ask │ ───────────────▶ │ atc :8787                │ ───────▶ │ Bot API     │
 │ MCP (Claude Code,│ ◀─────────────── │  /notify  /questions /mcp│ ◀─────── │ (long poll) │
 │ opencode, Kiro)  │   respuesta      │  SQLite en un volumen    │          └──────┬──────┘
 └──────────────────┘                  └──────────────────────────┘                 │
@@ -50,9 +52,9 @@ Necesitas un host con Docker y Docker Compose, y una cuenta de Telegram. El host
 **2. Configura y levanta el servicio** en el host:
 
 ```bash
-git clone https://github.com/synetoxz/agent-notify.git && cd agent-notify
+git clone https://github.com/synetoxz/atc.git && cd atc
 cp .env.example .env && chmod 600 .env
-# en .env pon TELEGRAM_BOT_TOKEN y NOTIFY_API_TOKEN (genéralo con: openssl rand -hex 32)
+# en .env pon TELEGRAM_BOT_TOKEN y ATC_API_TOKEN (genéralo con: openssl rand -hex 32)
 docker compose up -d --build
 ```
 
@@ -61,7 +63,7 @@ Mientras falte `TELEGRAM_CHAT_ID`, el servicio arranca en **modo configuración*
 **3. Obtén los ids.** Necesitas el del chat y el tuyo, que es el usuario que podrá responder:
 
 ```bash
-docker compose exec agent-notify /agent-notify whoami 60
+docker compose exec atc /atc whoami 60
 # Durante esos 60 s manda en el grupo: /start@<usuario_de_tu_bot>
 ```
 
@@ -70,7 +72,7 @@ Copia el `CHAT_ID` (empieza con `-100`) a `TELEGRAM_CHAT_ID`, y tu `USER_ID` a `
 **4. Prueba:**
 
 ```bash
-curl -s -H "Authorization: Bearer $NOTIFY_API_TOKEN" \
+curl -s -H "Authorization: Bearer $ATC_API_TOKEN" \
   -d '{"message":"hola","status":"success"}' http://localhost:8787/notify
 # {"message_id":42,"ok":true}
 ```
@@ -78,8 +80,8 @@ curl -s -H "Authorization: Bearer $NOTIFY_API_TOKEN" \
 **5. Conecta tus agentes.** Hazlo en cada máquina donde corren:
 
 ```bash
-./client/install.sh http://<host>:8787      # instala tg-notify, tg-ask y el hook de Claude Code
-$EDITOR ~/.config/agent-notify/env           # pon NOTIFY_API_TOKEN
+./client/install.sh http://<host>:8787      # instala tg-notify, tg-ask, alias atc-notify/atc-ask y el hook de Claude Code
+$EDITOR ~/.config/atc/env                     # pon ATC_API_TOKEN
 tg-notify -s success -t "Prueba" "desde la CLI"
 ans=$(tg-ask -o "Sí" -o "No" "¿Funciona?") && echo "respondiste: $ans"
 ```
@@ -115,14 +117,17 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 |---|---|---|---|
 | `TELEGRAM_BOT_TOKEN` | sí | — | Token del bot |
 | `TELEGRAM_CHAT_ID` | sí | — | Grupo destino (`-100…`) |
-| `NOTIFY_API_TOKEN` | sí | — | Bearer compartido con los agentes (mín. 32 caracteres) |
+| `ATC_API_TOKEN` | sí | — | Bearer compartido con los agentes (mín. 32 caracteres) |
 | `TELEGRAM_ALLOWED_USER_IDS` | para preguntas | — | Quién puede responder (ids separados por coma) |
-| `NOTIFY_PORT` | no | `8787` | Puerto HTTP |
+| `ATC_PORT` | no | `8787` | Puerto HTTP |
+| `ATC_DATA_VOLUME` | no | `atc_data` | Nombre del volumen de datos (ver abajo) |
 | `POLL_MODE` | no | `on-demand` | `on-demand`: solo lee de Telegram con preguntas abiertas. También `always` u `off` |
 | `POLL_WAIT_SECONDS` | no | `50` | Cuánto retiene Telegram cada petición de lectura (long polling) |
 | `POLL_INTERVAL_SECONDS` | no | `0` | Pausa extra entre lecturas |
 | `QUESTION_TTL_SECONDS` | no | `3600` | Vigencia por defecto de una pregunta |
 | `TELEGRAM_API_BASE` | no | `https://api.telegram.org` | Para tests con un mock |
+
+**Compatibilidad con agent-notify:** las variables viejas `NOTIFY_API_TOKEN` y `NOTIFY_PORT` siguen valiendo en el servidor (con un warning de obsolescencia en el log); si están `ATC_API_TOKEN`/`ATC_PORT`, ganan. Los clientes bash (`tg-notify`, `tg-ask`) aceptan `ATC_URL`, `ATC_API_TOKEN` y `ATC_AGENT`, y si no están, usan las viejas `NOTIFY_URL`, `NOTIFY_API_TOKEN` y `NOTIFY_AGENT`; la config vive en `~/.config/atc/env` y si no existe se lee `~/.config/agent-notify/env`. En compose, pon `ATC_DATA_VOLUME=agent-notify_data` para conservar los datos de una instalación anterior (ver [docs/deploy.md](docs/deploy.md)).
 
 ## Documentación
 
@@ -130,12 +135,12 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 |---|---|
 | [docs/telegram-setup.md](docs/telegram-setup.md) | Bot, grupo, temas, permisos, modo privacidad e ids |
 | [docs/admin.md](docs/admin.md) | Administración: equipos, miembros, proyectos y llaves de agente |
-| [docs/deploy.md](docs/deploy.md) | Despliegue, red y firewall, actualización, respaldo, rollback y diagnóstico |
+| [docs/deploy.md](docs/deploy.md) | Despliegue, red y firewall, actualización (incluida la migración desde agent-notify), respaldo, rollback y diagnóstico |
 | [docs/agents.md](docs/agents.md) | Integración con Claude Code (MCP, hooks, skill), opencode, Kiro y scripts |
 | [docs/api.md](docs/api.md) | Referencia de HTTP, MCP y CLIs |
 | [docs/architecture.md](docs/architecture.md) | Diseño interno y por qué se decidió así |
 | [docs/security.md](docs/security.md) | Modelo de amenazas, manejo de secretos y recomendaciones |
-| [docs/roadmap.md](docs/roadmap.md) | Hacia Asentir: equipos, llaves por agente, backoffice y fases |
+| [docs/roadmap.md](docs/roadmap.md) | Hacia ATC: equipos, llaves por agente, backoffice y fases |
 | [AGENTS.md](AGENTS.md) | Para agentes (y humanos) que modifican este repo |
 
 ## Desarrollo

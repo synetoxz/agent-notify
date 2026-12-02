@@ -17,6 +17,10 @@ const (
 )
 
 type Config struct {
+	// Deprecated: pares {vieja, nueva} de variables obsoletas que se usaron.
+	// serve las avisa en su log; la CLI de administración no ensucia su salida.
+	Deprecated [][2]string
+
 	BotToken string
 	ChatID   string
 	APIToken string
@@ -37,7 +41,7 @@ func Load() (Config, error) {
 	c := Config{
 		BotToken: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
 		ChatID:   strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")),
-		APIToken: strings.TrimSpace(os.Getenv("NOTIFY_API_TOKEN")),
+		APIToken: "",
 		Port:     DefaultPort,
 		APIBase:  strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE")), "/"),
 		DataDir:  strings.TrimSpace(os.Getenv("DATA_DIR")),
@@ -48,6 +52,8 @@ func Load() (Config, error) {
 	if c.DataDir == "" {
 		c.DataDir = DefaultDataDir
 	}
+	c.APIToken, _ = c.envCompat("ATC_API_TOKEN", "NOTIFY_API_TOKEN")
+
 	c.AllowedUserIDs = map[int64]bool{}
 	for _, f := range strings.FieldsFunc(os.Getenv("TELEGRAM_ALLOWED_USER_IDS"), func(r rune) bool { return r == ',' || r == ' ' }) {
 		id, err := strconv.ParseInt(f, 10, 64)
@@ -76,14 +82,29 @@ func Load() (Config, error) {
 	}
 	c.QuestionMaxTTL = 24 * time.Hour
 
-	if p := strings.TrimSpace(os.Getenv("NOTIFY_PORT")); p != "" {
+	if p, name := c.envCompat("ATC_PORT", "NOTIFY_PORT"); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
-			return c, fmt.Errorf("NOTIFY_PORT inválido: %q", p)
+			return c, fmt.Errorf("%s inválido: %q", name, p)
 		}
 		c.Port = n
 	}
 	return c, nil
+}
+
+// envCompat devuelve el valor de la variable nueva; si falta, acepta la vieja
+// (compatibilidad con instalaciones de agent-notify) y la anota en
+// Deprecated para que serve lo avise en su log. El segundo retorno es el
+// nombre de la variable que se usó, para los mensajes de error.
+func (c *Config) envCompat(newName, oldName string) (string, string) {
+	if v := strings.TrimSpace(os.Getenv(newName)); v != "" {
+		return v, newName
+	}
+	v := strings.TrimSpace(os.Getenv(oldName))
+	if v != "" {
+		c.Deprecated = append(c.Deprecated, [2]string{oldName, newName})
+	}
+	return v, oldName
 }
 
 // ValidateServe exige todo lo necesario para levantar el servicio.
@@ -99,9 +120,9 @@ func (c Config) ValidateServe() error {
 		}
 	}
 	if c.APIToken == "" {
-		errs = append(errs, errors.New("falta NOTIFY_API_TOKEN (genera uno con: openssl rand -hex 32)"))
+		errs = append(errs, errors.New("falta ATC_API_TOKEN (genera uno con: openssl rand -hex 32)"))
 	} else if len(c.APIToken) < 32 {
-		errs = append(errs, errors.New("NOTIFY_API_TOKEN es demasiado corto (mínimo 32 caracteres)"))
+		errs = append(errs, errors.New("ATC_API_TOKEN es demasiado corto (mínimo 32 caracteres)"))
 	}
 	return errors.Join(errs...)
 }

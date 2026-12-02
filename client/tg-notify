@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# tg-notify — cliente de agent-notify. Nunca falla ruidosamente: si el servicio
+# tg-notify — cliente de atc (antes agent-notify). Nunca falla ruidosamente: si el servicio
 # no responde, registra en ~/.local/state/agent-notify/failed.log y sale con 0.
 #
 #   tg-notify [-s success|error|info|waiting] [-t title] [-p project] [-T topic] [-a agent] [-q] "mensaje"
 #   echo "mensaje" | tg-notify -s success
 set -uo pipefail
 
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/agent-notify/env"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/atc/env"
+CONF_LEGACY="${XDG_CONFIG_HOME:-$HOME/.config}/agent-notify/env"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/agent-notify"
 FAILED_LOG="$STATE_DIR/failed.log"
 
-# El entorno tiene prioridad sobre el archivo de config.
-_env_url="${NOTIFY_URL:-}"; _env_tok="${NOTIFY_API_TOKEN:-}"
+# El entorno tiene prioridad sobre el archivo de config. Se aceptan las
+# variables nuevas (ATC_*) y las viejas (NOTIFY_*) del proyecto agent-notify.
+_env_url="${ATC_URL:-${NOTIFY_URL:-}}"; _env_tok="${ATC_API_TOKEN:-${NOTIFY_API_TOKEN:-}}"
+_env_agent="${ATC_AGENT:-${NOTIFY_AGENT:-}}"
 # shellcheck disable=SC1090
-[[ -r "$CONF" ]] && source "$CONF"
-NOTIFY_URL="${_env_url:-${NOTIFY_URL:-http://localhost:8787}}"
-NOTIFY_API_TOKEN="${_env_tok:-${NOTIFY_API_TOKEN:-}}"
+if [[ -r "$CONF" ]]; then source "$CONF"
+elif [[ -r "$CONF_LEGACY" ]]; then source "$CONF_LEGACY"; fi
+ATC_URL="${_env_url:-${ATC_URL:-${NOTIFY_URL:-http://localhost:8787}}}"
+ATC_API_TOKEN="${_env_tok:-${ATC_API_TOKEN:-${NOTIFY_API_TOKEN:-}}}"
 
-status="info" title="" project="" topic="" agent="${NOTIFY_AGENT:-}" silent=false
+status="info" title="" project="" topic="" agent="${_env_agent:-${ATC_AGENT:-${NOTIFY_AGENT:-}}}" silent=false
 
 fail() {
   mkdir -p "$STATE_DIR" 2>/dev/null
@@ -43,7 +47,7 @@ else message=""; fi
 [[ -z "${message//[[:space:]]/}" ]] && { message=""; fail "mensaje vacío"; }
 command -v jq >/dev/null 2>&1 || fail "jq no está instalado"
 command -v curl >/dev/null 2>&1 || fail "curl no está instalado"
-[[ -z "$NOTIFY_API_TOKEN" ]] && fail "falta NOTIFY_API_TOKEN (en el entorno o en $CONF)"
+[[ -z "$ATC_API_TOKEN" ]] && fail "falta ATC_API_TOKEN (o NOTIFY_API_TOKEN) (en el entorno o en $CONF)"
 
 if [[ -z "$project" ]]; then
   top=$(git rev-parse --show-toplevel 2>/dev/null) && project=$(basename "$top") || project=$(basename "$PWD")
@@ -59,9 +63,9 @@ body=$(jq -n --arg message "$message" --arg title "$title" --arg status "$status
    + (if $topic != "" then {topic:$topic} else {} end)') || fail "jq no pudo construir el JSON"
 
 # El token va por stdin (-H @-) para que no aparezca en `ps`.
-code=$(printf 'Authorization: Bearer %s\n' "$NOTIFY_API_TOKEN" |
+code=$(printf 'Authorization: Bearer %s\n' "$ATC_API_TOKEN" |
   curl -sS --max-time 5 -o /dev/null -w '%{http_code}' \
     -H @- -H 'Content-Type: application/json' \
-    --data-binary "$body" "${NOTIFY_URL%/}/notify" 2>/dev/null) || fail "servicio no responde en $NOTIFY_URL"
+    --data-binary "$body" "${ATC_URL%/}/notify" 2>/dev/null) || fail "servicio no responde en $ATC_URL"
 [[ "$code" == "200" ]] || fail "HTTP $code"
 exit 0

@@ -20,7 +20,7 @@ Sin Topics también funciona: todo llega al chat principal, pero `topic` falla, 
 
 ## 3. Modo privacidad
 
-Por defecto los bots tienen el **modo privacidad activo**: en grupos solo ven comandos (`/start@tu_bot`), menciones y *replies* a sus propios mensajes. **Con eso basta para agent-notify**:
+Por defecto los bots tienen el **modo privacidad activo**: en grupos solo ven comandos (`/start@tu_bot`), menciones y *replies* a sus propios mensajes. **Con eso basta para ATC**:
 
 - los clics en botones siempre le llegan al bot;
 - las respuestas de texto libre son *replies* a mensajes del bot;
@@ -33,7 +33,7 @@ No hace falta desactivarlo. Mantenerlo activo es más seguro: el bot no lee las 
 Con el servicio arriba (aunque sea en modo configuración):
 
 ```bash
-docker compose exec agent-notify /agent-notify whoami 60
+docker compose exec atc /atc whoami 60
 ```
 
 Durante esos 60 segundos, manda `/start@<usuario_de_tu_bot>` en el grupo. Cada persona que deba poder responder preguntas también tiene que mandarlo. La salida se ve así:

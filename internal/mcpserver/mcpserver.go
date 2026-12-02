@@ -12,10 +12,10 @@ import (
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"agent-notify/internal/ask"
-	"agent-notify/internal/identity"
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
+	"atc/internal/ask"
+	"atc/internal/identity"
+	"atc/internal/notify"
+	"atc/internal/store"
 )
 
 const notifyDescription = `Envía una notificación por Telegram al usuario (al grupo configurado).
@@ -93,7 +93,7 @@ type ListOutput struct {
 // Stateless: cada POST es independiente, así un reinicio del contenedor no
 // invalida las sesiones de los agentes conectados.
 func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logger) http.Handler {
-	server := mcp.NewServer(&mcp.Implementation{Name: "agent-notify", Version: version}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "atc", Version: version}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{Name: "notify", Description: notifyDescription},
 		func(ctx context.Context, req *mcp.CallToolRequest, in NotifyInput) (*mcp.CallToolResult, NotifyOutput, error) {

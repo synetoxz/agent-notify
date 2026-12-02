@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"agent-notify/internal/ask"
-	"agent-notify/internal/httpapi"
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
-	"agent-notify/internal/telegram/telegramtest"
+	"atc/internal/ask"
+	"atc/internal/httpapi"
+	"atc/internal/notify"
+	"atc/internal/store"
+	"atc/internal/telegram"
+	"atc/internal/telegram/telegramtest"
 )
 
 // setupAdmin monta el servicio con el store (rutas /v1/admin incluidas) y el

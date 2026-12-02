@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"agent-notify/internal/telegram"
-	"agent-notify/internal/telegram/telegramtest"
+	"atc/internal/telegram"
+	"atc/internal/telegram/telegramtest"
 )
 
 type sleeps struct{ d []time.Duration }

@@ -3,7 +3,7 @@ package ask
 import (
 	"time"
 
-	"agent-notify/internal/store"
+	"atc/internal/store"
 )
 
 type Person struct {

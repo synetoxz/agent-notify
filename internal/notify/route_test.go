@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
-	"agent-notify/internal/telegram/telegramtest"
+	"atc/internal/notify"
+	"atc/internal/store"
+	"atc/internal/telegram"
+	"atc/internal/telegram/telegramtest"
 )
 
 type routeEnv struct {

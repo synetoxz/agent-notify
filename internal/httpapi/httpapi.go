@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"agent-notify/internal/ask"
-	"agent-notify/internal/identity"
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
+	"atc/internal/ask"
+	"atc/internal/identity"
+	"atc/internal/notify"
+	"atc/internal/store"
 )
 
 const maxBody = 64 << 10
@@ -78,7 +78,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		if !ok {
 			s.Log.Warn("auth rechazada", "path", r.URL.Path, "remote", r.RemoteAddr)
-			w.Header().Set("WWW-Authenticate", `Bearer realm="agent-notify"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="atc"`)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 			return
 		}

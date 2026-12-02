@@ -1,18 +1,18 @@
-name: agent-notify
+name: atc
 
 services:
-  agent-notify:
+  atc:
     build:
       context: .
       args:
         VERSION: ${VERSION:-dev}
-    image: agent-notify:local
-    container_name: agent-notify
+    image: atc:local
+    container_name: atc
     env_file: .env
     ports:
       # Publicado en la red del lab. firewalld NO filtra puertos publicados por
       # Docker: la protección es el bearer token y que el router no reenvíe 8787.
-      - "0.0.0.0:${NOTIFY_PORT:-8787}:${NOTIFY_PORT:-8787}"
+      - "0.0.0.0:${ATC_PORT:-${NOTIFY_PORT:-8787}}:${ATC_PORT:-${NOTIFY_PORT:-8787}}"
     volumes:
       - data:/data
     restart: unless-stopped
@@ -25,3 +25,7 @@ services:
 
 volumes:
   data:
+    # Instalaciones que venían de agent-notify ya tienen el volumen
+    # agent-notify_data: pon ATC_DATA_VOLUME=agent-notify_data en .env para
+    # seguir usándolo (ver docs/deploy.md, "Actualizar desde agent-notify").
+    name: ${ATC_DATA_VOLUME:-atc_data}

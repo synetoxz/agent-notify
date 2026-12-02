@@ -1,9 +1,9 @@
-// agent-notify: servicio de notificaciones de agentes vía Telegram.
+// atc (Agent Traffic Control): servicio de notificaciones y preguntas de agentes vía Telegram.
 //
-//	agent-notify serve        levanta HTTP (/healthz, /notify, /mcp)
-//	agent-notify whoami [s]   pide al servicio en marcha escuchar s seg. y lista chats/usuarios vistos
-//	agent-notify healthcheck  GET /healthz local; exit 0/1 (HEALTHCHECK de Docker)
-//	agent-notify team|member|project|key …   administra equipos, miembros, proyectos y llaves (ver 'agent-notify team help')
+//	atc serve        levanta HTTP (/healthz, /notify, /mcp)
+//	atc whoami [s]   pide al servicio en marcha escuchar s seg. y lista chats/usuarios vistos
+//	atc healthcheck  GET /healthz local; exit 0/1 (HEALTHCHECK de Docker)
+//	atc team|member|project|key …   administra equipos, miembros, proyectos y llaves (ver 'atc team help')
 package main
 
 import (
@@ -21,13 +21,13 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"agent-notify/internal/ask"
-	"agent-notify/internal/config"
-	"agent-notify/internal/httpapi"
-	"agent-notify/internal/mcpserver"
-	"agent-notify/internal/notify"
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
+	"atc/internal/ask"
+	"atc/internal/config"
+	"atc/internal/httpapi"
+	"atc/internal/mcpserver"
+	"atc/internal/notify"
+	"atc/internal/store"
+	"atc/internal/telegram"
 )
 
 var version = "dev"
@@ -68,10 +68,13 @@ func fatal(log *slog.Logger, err error) {
 }
 
 func serve(cfg config.Config, log *slog.Logger) error {
+	for _, d := range cfg.Deprecated {
+		log.Warn("config: variable obsoleta", "vieja", d[0], "nueva", d[1])
+	}
 	if err := cfg.ValidateServe(); err != nil {
 		return err
 	}
-	st, err := store.Open(filepath.Join(cfg.DataDir, "agent-notify.db"), filepath.Join(cfg.DataDir, "topics.json"))
+	st, err := store.Open(filepath.Join(cfg.DataDir, "agent-notify.db" /* nombre histórico: no se cambia para no partir instalaciones */), filepath.Join(cfg.DataDir, "topics.json"))
 	if err != nil {
 		return err
 	}
@@ -81,12 +84,12 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
-	if boot != (store.BootstrapResult{}) {
-		log.Info("bootstrap", "team", "default", "created", boot.Created, "chat_set", boot.ChatSet, "added_approvers", boot.AddedMembers, "adopted_questions", boot.Adopted, "topics_copied", boot.TopicsCopied)
-	}
+	// Siempre una línea: al actualizar, created:false confirma que se montó la
+	// base existente (ver docs/deploy.md).
+	log.Info("bootstrap", "team", "default", "created", boot.Created, "chat_set", boot.ChatSet, "added_approvers", boot.AddedMembers, "adopted_questions", boot.Adopted, "topics_copied", boot.TopicsCopied)
 
 	if cfg.ChatID == "" {
-		log.Warn("modo configuración: falta TELEGRAM_CHAT_ID; los envíos responden 503. Corre 'agent-notify whoami' para obtenerlo")
+		log.Warn("modo configuración: falta TELEGRAM_CHAT_ID; los envíos responden 503. Corre 'atc whoami' para obtenerlo")
 	}
 	if len(cfg.AllowedUserIDs) == 0 {
 		log.Warn("TELEGRAM_ALLOWED_USER_IDS vacío: nadie puede responder preguntas (usa whoami para obtener ids)")
@@ -141,10 +144,10 @@ func serve(cfg config.Config, log *slog.Logger) error {
 
 // whoami consulta al servicio en ejecución (que es el único que puede leer de
 // Telegram): lo pone a escuchar unos segundos y lista chats y usuarios vistos.
-// Uso: docker compose exec agent-notify /agent-notify whoami [segundos]
+// Uso: docker compose exec atc /atc whoami [segundos]
 func whoami(cfg config.Config) error {
 	if cfg.APIToken == "" {
-		return errors.New("falta NOTIFY_API_TOKEN en .env")
+		return errors.New("falta ATC_API_TOKEN en .env")
 	}
 	listen := 60
 	if len(os.Args) > 2 {

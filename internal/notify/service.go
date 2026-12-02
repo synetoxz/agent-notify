@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"agent-notify/internal/store"
-	"agent-notify/internal/telegram"
+	"atc/internal/store"
+	"atc/internal/telegram"
 )
 
 // Sender es lo que Service necesita de Telegram (permite mocks en tests).
@@ -20,10 +20,10 @@ type Sender interface {
 // ErrNotConfigured: no hay chat de destino. El caso típico es el modo
 // configuración (falta TELEGRAM_CHAT_ID); un equipo sin chat también cumple
 // errors.Is(err, ErrNotConfigured).
-var ErrNotConfigured = errors.New("falta TELEGRAM_CHAT_ID: obtén el chat_id con 'agent-notify whoami' y reinicia")
+var ErrNotConfigured = errors.New("falta TELEGRAM_CHAT_ID: obtén el chat_id con 'atc whoami' y reinicia")
 
 // errTeamNoChat: el equipo existe pero no tiene chat de Telegram.
-var errTeamNoChat error = notConfigured("el equipo no tiene chat de Telegram; configúralo con 'agent-notify team update <equipo> --chat <id>'")
+var errTeamNoChat error = notConfigured("el equipo no tiene chat de Telegram; configúralo con 'atc team update <equipo> --chat <id>'")
 
 type notConfigured string
 

@@ -1,5 +1,5 @@
 // Rutas de administración (/v1/admin): CRUD de equipos, miembros, proyectos y
-// llaves de agente. Todas exigen el token admin (NOTIFY_API_TOKEN); una llave
+// llaves de agente. Todas exigen el token admin (ATC_API_TOKEN); una llave
 // de agente recibe 403. Los {team} de la ruta aceptan id o slug.
 package httpapi
 
@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"agent-notify/internal/store"
+	"atc/internal/store"
 )
 
 // adminRoutes registra las rutas /v1/admin. Solo se llama si hay Store.

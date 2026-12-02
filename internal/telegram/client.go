@@ -1,4 +1,4 @@
-// Package telegram es un cliente mínimo de la Bot API: solo lo que usa agent-notify.
+// Package telegram es un cliente mínimo de la Bot API: solo lo que usa atc.
 //
 // El token va en la ruta de cada URL (/bot<TOKEN>/método), y net/http lo incluye
 // en sus errores (*url.Error). Por eso todo error que sale de este paquete pasa
