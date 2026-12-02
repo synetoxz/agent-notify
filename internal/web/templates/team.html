@@ -1,0 +1,154 @@
+{{define "content"}}
+<p><a href="/ui/">← Equipos</a></p>
+<h1>{{.Team.Name}} <span class="badge">{{.Team.Role}}</span></h1>
+<p class="muted">slug: <code>{{.Team.Slug}}</code>{{if .Team.IsInstance}} · chat: <code>{{.Team.ChatID}}</code>{{end}}</p>
+{{if .Ok}}<p class="okmsg">{{.Ok}}</p>{{end}}
+{{if .Flash}}<p class="err">{{.Flash}}</p>{{end}}
+
+<h2>Miembros</h2>
+{{if .Team.Members}}
+<table>
+  <tr><th>Nombre</th><th>Telegram</th><th>Rol</th>{{if .Team.CanEdit}}<th></th>{{end}}</tr>
+  {{range .Team.Members}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td>{{.TG}}</td>
+    {{if $.Team.CanEdit}}
+    <td>
+      <form method="post" action="/ui/members/{{.ID}}" class="rowform">
+        <input type="hidden" name="prev" value="{{.Role}}">
+        <select name="role" aria-label="Rol de {{.Name}}">
+          <option value="admin" {{if eq .Role "admin"}}selected{{end}}>admin</option>
+          <option value="aprobador" {{if eq .Role "aprobador"}}selected{{end}}>aprobador</option>
+          <option value="observador" {{if eq .Role "observador"}}selected{{end}}>observador</option>
+        </select>
+        <input name="telegram" value="{{if .HasTG}}{{.TG}}{{end}}" size="12"
+               aria-label="Cuenta de Telegram de {{.Name}}" placeholder="@usuario o id">
+        <button type="submit" class="sec">Guardar</button>
+      </form>
+    </td>
+    <td>
+      <form method="post" action="/ui/members/{{.ID}}/remove" class="rowform">
+        <button type="submit" class="danger">Quitar</button>
+      </form>
+    </td>
+    {{else}}
+    <td>{{.Role}}</td>
+    {{end}}
+  </tr>
+  {{end}}
+</table>
+{{else}}<p class="muted">Sin miembros.</p>{{end}}
+
+{{if .Team.CanEdit}}
+<form method="post" action="/ui/teams/{{.Team.Slug}}/members">
+  <h3>Agregar miembro</h3>
+  <label for="m-name">Nombre</label>
+  <input id="m-name" name="name" required>
+  <label for="m-telegram">Cuenta de Telegram (@usuario o id, opcional)</label>
+  <input id="m-telegram" name="telegram" placeholder="@usuario o id">
+  <label for="m-role">Rol</label>
+  <select id="m-role" name="role">
+    <option value="admin">admin</option>
+    <option value="aprobador" selected>aprobador</option>
+    <option value="observador">observador</option>
+  </select>
+  <button type="submit">Agregar</button>
+</form>
+{{end}}
+
+<h2>Proyectos</h2>
+{{if .Team.Projects}}
+<table>
+  <tr><th>Nombre</th><th>Tema</th>{{if .Team.CanEdit}}<th></th>{{end}}</tr>
+  {{range .Team.Projects}}
+  <tr>
+    <td>{{.Name}}</td>
+    {{if $.Team.CanEdit}}
+    <td>
+      <form method="post" action="/ui/projects/{{.ID}}" class="rowform">
+        <input name="topic" value="{{.Topic}}" size="14" aria-label="Tema de {{.Name}}" placeholder="tema">
+        <button type="submit" class="sec">Guardar</button>
+      </form>
+    </td>
+    <td>
+      <form method="post" action="/ui/projects/{{.ID}}/remove" class="rowform">
+        <button type="submit" class="danger">Quitar</button>
+      </form>
+    </td>
+    {{else}}
+    <td>{{.Topic}}</td>
+    {{end}}
+  </tr>
+  {{end}}
+</table>
+{{else}}<p class="muted">Sin proyectos.</p>{{end}}
+
+{{if .Team.CanEdit}}
+<form method="post" action="/ui/teams/{{.Team.Slug}}/projects">
+  <h3>Agregar proyecto</h3>
+  <label for="p-name">Nombre (lo que manda el agente en <code>project</code>)</label>
+  <input id="p-name" name="name" required>
+  <label for="p-topic">Tema de Telegram (opcional)</label>
+  <input id="p-topic" name="topic">
+  <button type="submit">Agregar</button>
+</form>
+{{end}}
+
+<h2>Llaves de agente</h2>
+{{if .Team.Keys}}
+<table>
+  <tr><th>Nombre</th><th>Llave</th><th>Permisos</th><th>Creada</th><th>Último uso</th>{{if .Team.CanEdit}}<th></th>{{end}}</tr>
+  {{range .Team.Keys}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td><code>asn_{{.Prefix}}_…</code></td>
+    <td>{{.Scopes}}</td>
+    <td>{{.CreatedTxt}}</td>
+    <td>{{.UsedTxt}}{{if .Revoked}} · <span class="err">revocada {{.RevokedTxt}}</span>{{end}}</td>
+    {{if $.Team.CanEdit}}
+    <td>
+      {{if not .Revoked}}
+      <form method="post" action="/ui/keys/{{.ID}}/revoke" class="rowform">
+        <button type="submit" class="danger">Revocar</button>
+      </form>
+      {{end}}
+    </td>
+    {{end}}
+  </tr>
+  {{end}}
+</table>
+{{else}}<p class="muted">Sin llaves.</p>{{end}}
+
+{{if .Team.CanEdit}}
+<form method="post" action="/ui/teams/{{.Team.Slug}}/keys">
+  <h3>Crear llave</h3>
+  <label for="k-name">Nombre</label>
+  <input id="k-name" name="name" required>
+  <fieldset class="checks">
+    <legend>Permisos</legend>
+    <label><input type="checkbox" name="scopes" value="notify" checked> notify</label>
+    <label><input type="checkbox" name="scopes" value="ask"> ask</label>
+  </fieldset>
+  <button type="submit">Crear</button>
+  <p class="muted">El token se muestra una sola vez, al crearla; después solo queda el prefijo para identificarla.</p>
+</form>
+{{end}}
+
+{{if .Team.IsInstance}}
+<h2>Configuración del equipo</h2>
+<form method="post" action="/ui/teams/{{.Team.Slug}}/settings">
+  <label for="t-name">Nombre visible</label>
+  <input id="t-name" name="name" value="{{.Team.Name}}" required>
+  <label for="t-chat">Chat de Telegram (id del grupo)</label>
+  <input id="t-chat" name="chat_id" value="{{.Team.ChatID}}">
+  <button type="submit">Guardar</button>
+</form>
+{{if not .Team.IsDefault}}
+<form method="post" action="/ui/teams/{{.Team.Slug}}/delete">
+  <p>Eliminar el equipo borra también sus miembros, proyectos y llaves.</p>
+  <button type="submit" class="danger">Eliminar equipo</button>
+</form>
+{{end}}
+{{end}}
+{{end}}

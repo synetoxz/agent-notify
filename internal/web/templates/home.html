@@ -1,12 +1,39 @@
 {{define "content"}}
 <h1>Hola, {{.Name}}</h1>
-{{if .Admin}}<p>Eres administrador de esta instancia.</p>{{end}}
-{{if .Roles}}
-<p>Tu acceso:</p>
-<ul>
-  {{range .Roles}}<li>{{.Team}} — {{.Role}}</li>{{end}}
-</ul>
+{{if .Admin}}<p>Eres administrador de esta instancia: ves todos los equipos.</p>{{end}}
+{{if .Ok}}<p class="okmsg">{{.Ok}}</p>{{end}}
+{{if .Flash}}<p class="err">{{.Flash}}</p>{{end}}
+
+{{if .Teams}}
+<section>
+  {{range .Teams}}
+  <div class="card">
+    <h2><a href="/ui/teams/{{.Slug}}">{{.Name}}</a> <span class="badge">{{.Role}}</span></h2>
+    <p class="muted">
+      Preguntas pendientes: {{.Pending}} ·
+      Llaves activas: {{.ActiveKeys}} ·
+      Último uso de llave: {{.LastUsedTxt}}
+    </p>
+  </div>
+  {{end}}
+</section>
 {{else if not .Admin}}<p class="muted">No tienes equipos asignados.</p>{{end}}
+
+{{if .Admin}}
+<section>
+  <h2>Crear equipo</h2>
+  <form method="post" action="/ui/teams">
+    <label for="t-slug">Slug (minúsculas, dígitos y guiones)</label>
+    <input id="t-slug" name="slug" pattern="[a-z0-9][a-z0-9-]{0,39}" required>
+    <label for="t-name">Nombre visible</label>
+    <input id="t-name" name="name" required>
+    <label for="t-chat">Chat de Telegram (id del grupo, opcional)</label>
+    <input id="t-chat" name="chat_id">
+    <button type="submit">Crear</button>
+  </form>
+</section>
+{{end}}
+
 <form method="post" action="/ui/logout">
   <button type="submit" class="sec">Salir</button>
 </form>

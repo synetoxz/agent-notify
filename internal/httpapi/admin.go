@@ -1,6 +1,10 @@
 // Rutas de administración (/v1/admin): CRUD de equipos, miembros, proyectos y
 // llaves de agente. Todas exigen el token admin (ATC_API_TOKEN); una llave
 // de agente recibe 403. Los {team} de la ruta aceptan id o slug.
+//
+// Es una capa delgada JSON sobre internal/admin, donde vive la lógica y la
+// autorización (el token admin es identity.Identity{Admin: true}, así que el
+// admin.Service lo autoriza para todo).
 package httpapi
 
 import (
@@ -9,11 +13,14 @@ import (
 	"net/http"
 	"time"
 
+	"atc/internal/admin"
+	"atc/internal/identity"
 	"atc/internal/store"
 )
 
 // adminRoutes registra las rutas /v1/admin. Solo se llama si hay Store.
 func (s *Server) adminRoutes(mux *http.ServeMux) {
+	s.Admin = admin.New(s.Store)
 	admin := func(h http.HandlerFunc) http.Handler { return s.auth(s.adminOnly(h)) }
 	mux.Handle("GET /v1/admin/teams", admin(s.teamsList))
 	mux.Handle("POST /v1/admin/teams", admin(s.teamCreate))
@@ -92,43 +99,39 @@ func toKeyView(k *store.AgentKey) keyView {
 
 // ---------- helpers ----------
 
-// adminErr mapea los errores del store a la respuesta HTTP.
+// adminErr mapea los errores del servicio admin a la respuesta HTTP.
 func adminErr(w http.ResponseWriter, log *slog.Logger, err error) {
 	switch {
+	case errors.Is(err, admin.ErrDefaultProtected):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
+	case errors.Is(err, identity.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 	default:
 		log.Error("admin: error interno", "err", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "error interno"})
 	}
 }
 
-// teamByRef busca {team} por id y, si no existe, por slug.
-func (s *Server) teamByRef(ref string) (*store.Team, error) {
-	t, err := s.Store.GetTeam(ref)
-	if errors.Is(err, store.ErrNotFound) {
-		return s.Store.GetTeamBySlug(ref)
-	}
-	return t, err
-}
-
-// El equipo default recibe lo que manda el token admin y lo completa el
-// arranque desde el entorno; por eso no se puede borrar ni renombrar.
-const defaultSlug = "default"
-
-const errDefaultProtected = "el equipo default no se puede borrar ni renombrar (recibe lo que envía el token admin); cambia su nombre visible o su chat"
-
 // noContent responde 204 sin cuerpo.
 func noContent(w http.ResponseWriter) { w.WriteHeader(http.StatusNoContent) }
 
+// adminID es la identidad del token admin (el middleware adminOnly ya la
+// revisó; el servicio admin la vuelve a revisar).
+func adminID(r *http.Request) identity.Identity {
+	id, _ := identity.From(r.Context())
+	return id
+}
+
 // ---------- equipos ----------
 
-func (s *Server) teamsList(w http.ResponseWriter, _ *http.Request) {
-	ts, err := s.Store.ListTeams()
+func (s *Server) teamsList(w http.ResponseWriter, r *http.Request) {
+	ts, err := s.Admin.ListTeams(adminID(r))
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -149,8 +152,8 @@ func (s *Server) teamCreate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	t := &store.Team{Slug: req.Slug, Name: req.Name, ChatID: req.ChatID}
-	if err := s.Store.CreateTeam(t, time.Now()); err != nil {
+	t, err := s.Admin.CreateTeam(adminID(r), req.Slug, req.Name, req.ChatID)
+	if err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -158,7 +161,7 @@ func (s *Server) teamCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) teamGet(w http.ResponseWriter, r *http.Request) {
-	t, err := s.teamByRef(r.PathValue("team"))
+	t, err := s.Admin.Team(adminID(r), r.PathValue("team"))
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -175,25 +178,10 @@ func (s *Server) teamUpdate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	t, err := s.teamByRef(r.PathValue("team"))
+	t, err := s.Admin.UpdateTeam(adminID(r), r.PathValue("team"), admin.TeamChanges{
+		Slug: req.Slug, Name: req.Name, ChatID: req.ChatID,
+	})
 	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	if req.Slug != nil {
-		if t.Slug == defaultSlug && *req.Slug != defaultSlug {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errDefaultProtected})
-			return
-		}
-		t.Slug = *req.Slug
-	}
-	if req.Name != nil {
-		t.Name = *req.Name
-	}
-	if req.ChatID != nil {
-		t.ChatID = *req.ChatID
-	}
-	if err := s.Store.UpdateTeam(t, time.Now()); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -201,16 +189,7 @@ func (s *Server) teamUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) teamDelete(w http.ResponseWriter, r *http.Request) {
-	t, err := s.teamByRef(r.PathValue("team"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	if t.Slug == defaultSlug {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": errDefaultProtected})
-		return
-	}
-	if err := s.Store.DeleteTeam(t.ID); err != nil {
+	if err := s.Admin.DeleteTeam(adminID(r), r.PathValue("team")); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -220,12 +199,7 @@ func (s *Server) teamDelete(w http.ResponseWriter, r *http.Request) {
 // ---------- miembros ----------
 
 func (s *Server) membersList(w http.ResponseWriter, r *http.Request) {
-	t, err := s.teamByRef(r.PathValue("team"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	ms, err := s.Store.ListMembers(t.ID)
+	_, ms, err := s.Admin.ListMembers(adminID(r), r.PathValue("team"))
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -246,13 +220,8 @@ func (s *Server) memberCreate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	t, err := s.teamByRef(r.PathValue("team"))
+	m, err := s.Admin.AddMember(adminID(r), r.PathValue("team"), req.Name, req.TelegramUserID, req.Role)
 	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	m := &store.Member{TeamID: t.ID, Name: req.Name, TelegramUserID: req.TelegramUserID, Role: req.Role}
-	if err := s.Store.CreateMember(m, time.Now()); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -268,21 +237,14 @@ func (s *Server) memberUpdate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	m, err := s.Store.GetMember(r.PathValue("id"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	if req.Name != nil {
-		m.Name = *req.Name
-	}
+	// En /v1/admin, telegram_user_id null o ausente = no cambia.
+	ch := admin.MemberChanges{Name: req.Name}
 	if req.TelegramUserID != nil {
-		m.TelegramUserID = req.TelegramUserID
+		ch.TelegramUserID = &req.TelegramUserID
 	}
-	if req.Role != nil {
-		m.Role = *req.Role
-	}
-	if err := s.Store.UpdateMember(m, time.Now()); err != nil {
+	ch.Role = req.Role
+	m, err := s.Admin.UpdateMember(adminID(r), r.PathValue("id"), ch)
+	if err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -290,7 +252,7 @@ func (s *Server) memberUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) memberDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.DeleteMember(r.PathValue("id")); err != nil {
+	if err := s.Admin.RemoveMember(adminID(r), r.PathValue("id")); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -300,12 +262,7 @@ func (s *Server) memberDelete(w http.ResponseWriter, r *http.Request) {
 // ---------- proyectos ----------
 
 func (s *Server) projectsList(w http.ResponseWriter, r *http.Request) {
-	t, err := s.teamByRef(r.PathValue("team"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	ps, err := s.Store.ListProjects(t.ID)
+	_, ps, err := s.Admin.ListProjects(adminID(r), r.PathValue("team"))
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -325,13 +282,8 @@ func (s *Server) projectCreate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	t, err := s.teamByRef(r.PathValue("team"))
+	p, err := s.Admin.AddProject(adminID(r), r.PathValue("team"), req.Name, req.Topic)
 	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	p := &store.Project{TeamID: t.ID, Name: req.Name, Topic: req.Topic}
-	if err := s.Store.CreateProject(p, time.Now()); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -346,18 +298,8 @@ func (s *Server) projectUpdate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	p, err := s.Store.GetProject(r.PathValue("id"))
+	p, err := s.Admin.UpdateProject(adminID(r), r.PathValue("id"), admin.ProjectChanges{Name: req.Name, Topic: req.Topic})
 	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	if req.Name != nil {
-		p.Name = *req.Name
-	}
-	if req.Topic != nil {
-		p.Topic = *req.Topic
-	}
-	if err := s.Store.UpdateProject(p, time.Now()); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -365,7 +307,7 @@ func (s *Server) projectUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) projectDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.DeleteProject(r.PathValue("id")); err != nil {
+	if err := s.Admin.RemoveProject(adminID(r), r.PathValue("id")); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}
@@ -375,12 +317,7 @@ func (s *Server) projectDelete(w http.ResponseWriter, r *http.Request) {
 // ---------- llaves de agente ----------
 
 func (s *Server) keysList(w http.ResponseWriter, r *http.Request) {
-	t, err := s.teamByRef(r.PathValue("team"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	ks, err := s.Store.ListAgentKeys(t.ID)
+	_, ks, err := s.Admin.ListKeys(adminID(r), r.PathValue("team"))
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -400,12 +337,7 @@ func (s *Server) keyCreate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	t, err := s.teamByRef(r.PathValue("team"))
-	if err != nil {
-		adminErr(w, s.Log, err)
-		return
-	}
-	k, raw, err := s.Store.CreateAgentKey(t.ID, req.Name, req.Scopes, time.Now())
+	k, raw, err := s.Admin.CreateKey(adminID(r), r.PathValue("team"), req.Name, req.Scopes)
 	if err != nil {
 		adminErr(w, s.Log, err)
 		return
@@ -415,7 +347,7 @@ func (s *Server) keyCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) keyDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.RevokeAgentKey(r.PathValue("id"), time.Now()); err != nil {
+	if err := s.Admin.RevokeKey(adminID(r), r.PathValue("id")); err != nil {
 		adminErr(w, s.Log, err)
 		return
 	}

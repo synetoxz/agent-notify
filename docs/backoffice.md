@@ -1,9 +1,9 @@
 # Backoffice web (`/ui`)
 
-El backoffice es la interfaz web del servicio (issue #22). Hoy tiene lo mínimo:
-entrar con un código de un solo uso que el bot manda por Telegram y una página
-de inicio; las pantallas de administración (equipos, miembros, auditoría)
-llegan con el issue #23.
+El backoffice es la interfaz web del servicio. Entrar con un código de un solo
+uso que el bot manda por Telegram (issue #22) y las pantallas de
+administración: equipos, miembros, proyectos y llaves (issue #23). Sin
+JavaScript: formularios HTML normales con el patrón POST + redirect 303 a GET.
 
 ## Cómo entrar
 
@@ -45,6 +45,50 @@ quitar a alguien de un equipo surte efecto en su siguiente click.
 La sesión web **no** sirve para el API (`/v1/*`, `/notify`, `/questions`,
 `/mcp`) y los tokens bearer **no** autentican `/ui`: son mundos separados.
 
+## Pantallas
+
+| Ruta | Qué muestra |
+|---|---|
+| `/ui/` | Los equipos que puedes ver y, por cada uno, preguntas pendientes, llaves activas y la última vez que se usó una (`last_used_at`). El admin de instancia ve **todos** los equipos y el formulario de crear equipo |
+| `/ui/teams/{team}` | El equipo: miembros, proyectos (con el tema al que se enruta) y llaves, con formularios según tu rol |
+
+### Permisos (se aplican en el servidor)
+
+Los permisos se revisan en cada request; esconder botones no es la defensa: un
+POST directo de quien no puede, recibe **403** (o **404** si ni siquiera es
+miembro del equipo, para no delatar que existe). La lógica vive en
+`internal/admin`, la misma que usan el API `/v1/admin` y la CLI.
+
+| Acción | Admin de instancia | `admin` de equipo | `aprobador` / `observador` |
+|---|---|---|---|
+| Ver equipos y su contenido | Todos | Solo el suyo | Solo el suyo |
+| Crear / borrar equipos, cambiar su chat o slug | Sí | No | No |
+| Agregar / editar / quitar miembros | Sí | Solo en su equipo | No |
+| Agregar / editar / quitar proyectos | Sí | Solo en su equipo | No |
+| Crear / revocar llaves | Sí | Solo en su equipo | No |
+
+Extras:
+
+- **Un usuario web solo ve los equipos donde es miembro** (salvo admin de
+  instancia): tocar otro equipo responde 404, no 403.
+- **El equipo `default` está protegido** también desde la web: no se puede
+  borrar ni cambiar su slug (recibe lo que manda el token admin); sí su nombre
+  visible y su chat.
+- **El último `admin` de un equipo no se puede quitar ni degradar** hasta que
+  haya otro admin: así nadie se queda sin a quién pedir cambios.
+- **El token de una llave nueva se muestra una sola vez**, en la respuesta del
+  formulario que la creó (pantalla con `Cache-Control: no-store`); no va por
+  redirect, no queda en la base en claro y no se puede recuperar.
+
+### Mensajes de éxito y error
+
+Los formularios usan el patrón PRG (POST + redirect 303 a GET). El redirect
+lleva un código corto en el query (`?ok=member_added`, `?err=conflict`) que el
+servidor traduce a **textos fijos en español**: el query nunca se refleja tal
+cual en la página. Los errores de permiso y existencia se re-renderizan
+directamente con su status (403 / 404 / 400) y el texto fijo, sin códigos
+crudos.
+
 ## Seguridad
 
 - **Código de un solo uso**, guardado en la base solo como hash (sha256),
@@ -67,7 +111,8 @@ La sesión web **no** sirve para el API (`/v1/*`, `/notify`, `/questions`,
   sesión solo se ve en la cookie una vez; en la base queda su hash.
 - **Cabeceras:** CSP `default-src 'self'; frame-ancestors 'none'`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
-  `Cache-Control: no-store`. Sin JavaScript.
+  `Cache-Control: no-store`. Sin JavaScript y sin estilos en línea (el CSS va
+  en `/ui/assets/style.css`, embebido en el binario).
 - **Auditoría:** `login.ok` y `login.fail` quedan en la bitácora con actor
   `web:<id>`; nunca se registran el código, el nonce ni tokens.
 - **Purga:** cada hora se borran códigos vencidos y sesiones cerradas hace

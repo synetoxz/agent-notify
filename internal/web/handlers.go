@@ -218,9 +218,9 @@ func (s *Service) auditLogin(action string, tgID int64, r *http.Request, detail 
 	}
 }
 
-// home (GET /ui/): la pantalla mínima del issue #22; el #23 construirá el
-// resto del backoffice encima. Los roles se calculan en cada request (los
-// trae uiAuth), así que reflejan al momento lo que dice la tabla members.
+// home (GET /ui/): los equipos visibles para el usuario y, por cada uno,
+// preguntas pendientes y uso de llaves. Los roles se calculan en cada request
+// (los trae uiAuth), así que reflejan al momento lo que dice la tabla members.
 func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	id, ok := identity.From(r.Context())
 	if !ok || !id.IsWeb() {
@@ -234,21 +234,41 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "usuario " + strconv.FormatInt(id.WebUserID, 10)
 	}
-	roles := make([]roleView, 0, len(id.Teams))
-	for teamID, role := range id.Teams {
-		teamName := teamID
-		if t, err := s.Store.GetTeam(teamID); err == nil {
-			teamName = t.Name
-		}
-		roles = append(roles, roleView{Team: teamName, Role: role})
+	ts, err := s.admin.ListTeams(id)
+	if err != nil {
+		s.Log.Error("web: no se pudo listar los equipos", "err", err)
 	}
-	slices.SortFunc(roles, func(a, b roleView) int { return strings.Compare(a.Team, b.Team) })
+	cards := make([]teamCard, 0, len(ts))
+	for _, t := range ts {
+		role := id.Role(t.ID)
+		if id.Admin {
+			role = "admin de instancia"
+		}
+		card := teamCard{Slug: t.Slug, Name: t.Name, Role: role}
+		if qs, err := s.Store.ListQuestions(store.Filter{TeamID: t.ID, Status: store.StatusPending, Limit: 200}); err == nil {
+			card.Pending = len(qs)
+		}
+		if ks, err := s.Store.ListAgentKeys(t.ID); err == nil {
+			for _, k := range ks {
+				if k.RevokedAt != nil {
+					continue
+				}
+				card.ActiveKeys++
+				if k.LastUsedAt != nil && (card.LastUsed == nil || k.LastUsedAt.After(*card.LastUsed)) {
+					card.LastUsed = k.LastUsedAt
+				}
+			}
+		}
+		card.LastUsedTxt = fmtTime(card.LastUsed)
+		cards = append(cards, card)
+	}
+	slices.SortFunc(cards, func(a, b teamCard) int { return strings.Compare(a.Name, b.Name) })
+	okMsg, flash := flashOf(r)
 	s.renderPage(w, http.StatusOK, "home", pageData{
-		Title: "Inicio", Name: name, Admin: id.Admin, Roles: roles,
+		Title: "Equipos", Name: name, Admin: id.Admin,
+		Ok: okMsg, Flash: flash, Teams: cards,
 	})
 }
-
-type roleView struct{ Team, Role string }
 
 // logout (POST /ui/logout): revoca la sesión y borra la cookie.
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {

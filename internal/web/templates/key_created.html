@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>Llave creada</h1>
+<p>Copia el token de la llave <strong>{{.NewKey.Name}}</strong> del equipo
+{{.NewKey.TeamName}} (permisos: {{.NewKey.Scopes}}). <strong>Se muestra una sola
+vez</strong>: no vuelve a aparecer ni se puede recuperar.</p>
+<code class="token">{{.NewKey.Token}}</code>
+<p>Configura tu agente con <code>ATC_API_TOKEN</code> (o el bearer del cliente).</p>
+<p><a href="/ui/teams/{{.NewKey.TeamSlug}}">← Volver al equipo</a></p>
+{{end}}

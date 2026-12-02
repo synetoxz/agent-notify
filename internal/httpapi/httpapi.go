@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"atc/internal/admin"
 	"atc/internal/ask"
 	"atc/internal/identity"
 	"atc/internal/notify"
@@ -40,6 +41,7 @@ type Deps struct {
 type Server struct {
 	Deps
 	apiToken []byte
+	Admin    *admin.Service // solo si hay Store (la crea adminRoutes)
 }
 
 func New(d Deps) http.Handler {

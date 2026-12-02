@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"atc/internal/admin"
 	"atc/internal/identity"
 	"atc/internal/notify"
 	"atc/internal/store"
@@ -62,6 +63,10 @@ type Service struct {
 	Deps
 	limCode, limTry *ipLimiter
 
+	// admin: la lógica de administración (issue #23). Usa el mismo reloj
+	// inyectado que el resto del servicio.
+	admin *admin.Service
+
 	meMu     sync.Mutex
 	meCached string
 
@@ -79,6 +84,7 @@ func New(d Deps) *Service {
 		d.Admins = map[int64]bool{}
 	}
 	return &Service{Deps: d,
+		admin:   admin.New(d.Store),
 		limCode: newIPLimiter(codeReqPerIP, ipWindow, d.Now),
 		limTry:  newIPLimiter(codeTryPerIP, ipWindow, d.Now),
 	}
@@ -92,7 +98,8 @@ func (s *Service) Cleanup() {
 }
 
 // Register monta las rutas /ui en el mux del servidor. Todas llevan las
-// cabeceras de seguridad; los POST llevan además la verificación de CSRF.
+// cabeceras de seguridad; los POST llevan además la verificación de CSRF y
+// exigen sesión (los formularios usan el patrón POST + redirect 303 a GET).
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /ui/login", s.secure(http.HandlerFunc(s.loginForm)))
 	mux.Handle("POST /ui/login", s.secure(s.csrf(http.HandlerFunc(s.loginRequest))))
@@ -100,6 +107,22 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /ui/{$}", s.secure(s.uiAuth(http.HandlerFunc(s.home))))
 	mux.Handle("POST /ui/logout", s.secure(s.csrf(s.uiAuth(http.HandlerFunc(s.logout)))))
 	mux.Handle("GET /ui/assets/style.css", s.secure(http.HandlerFunc(s.style)))
+
+	// Backoffice (issue #23): pantallas y mutaciones de administración.
+	post := func(h http.HandlerFunc) http.Handler { return s.secure(s.csrf(s.uiAuth(http.HandlerFunc(h)))) }
+	get := func(h http.HandlerFunc) http.Handler { return s.secure(s.uiAuth(http.HandlerFunc(h))) }
+	mux.Handle("GET /ui/teams/{team}", get(s.teamScreen))
+	mux.Handle("POST /ui/teams", post(s.teamCreateUI))
+	mux.Handle("POST /ui/teams/{team}/settings", post(s.teamSettingsUI))
+	mux.Handle("POST /ui/teams/{team}/delete", post(s.teamDeleteUI))
+	mux.Handle("POST /ui/teams/{team}/members", post(s.memberAddUI))
+	mux.Handle("POST /ui/teams/{team}/projects", post(s.projectAddUI))
+	mux.Handle("POST /ui/teams/{team}/keys", post(s.keyCreateUI))
+	mux.Handle("POST /ui/members/{id}", post(s.memberEditUI))
+	mux.Handle("POST /ui/members/{id}/remove", post(s.memberRemoveUI))
+	mux.Handle("POST /ui/projects/{id}", post(s.projectEditUI))
+	mux.Handle("POST /ui/projects/{id}/remove", post(s.projectRemoveUI))
+	mux.Handle("POST /ui/keys/{id}/revoke", post(s.keyRevokeUI))
 }
 
 func (s *Service) now() time.Time { return s.Now().UTC() }
