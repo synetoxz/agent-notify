@@ -129,6 +129,7 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 | Guía | Contenido |
 |---|---|
 | [docs/telegram-setup.md](docs/telegram-setup.md) | Bot, grupo, temas, permisos, modo privacidad e ids |
+| [docs/admin.md](docs/admin.md) | Administración: equipos, miembros, proyectos y llaves de agente |
 | [docs/deploy.md](docs/deploy.md) | Despliegue, red y firewall, actualización, respaldo, rollback y diagnóstico |
 | [docs/agents.md](docs/agents.md) | Integración con Claude Code (MCP, hooks, skill), opencode, Kiro y scripts |
 | [docs/api.md](docs/api.md) | Referencia de HTTP, MCP y CLIs |

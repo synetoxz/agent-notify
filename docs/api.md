@@ -13,7 +13,7 @@ El token puede ser:
 | `NOTIFY_API_TOKEN` (administrador de la instancia) | Todo, incluido `/admin/*` |
 | Llave de agente `asn_…` | Solo lo que permiten sus scopes: `notify` para `POST /notify` y la tool `notify`; `ask` para `/questions` y las tools de preguntas |
 
-Si falta, no coincide o la llave está revocada, la respuesta es `401`. Si la llave no tiene el permiso, `403`; en MCP, un resultado con `isError`. Las llaves se crean con la CLI de administración ([#10](https://github.com/synetoxz/agent-notify/issues/10), pendiente). Las peticiones y las respuestas son JSON, con un límite de 64 KB por petición.
+Si falta, no coincide o la llave está revocada, la respuesta es `401`. Si la llave no tiene el permiso, `403`; en MCP, un resultado con `isError`. Las llaves se crean con la CLI de administración ([docs/admin.md](admin.md)). Las peticiones y las respuestas son JSON, con un límite de 64 KB por petición.
 
 **Códigos de error comunes:**
 
@@ -144,6 +144,31 @@ pending ─┬─(clic o reply de un usuario autorizado)─▶ answered ─(ack)
          ├─(vence ttl)───────────────────────────────▶ expired  ─(ack)─▶ acked
          └─(DELETE)──────────────────────────────────▶ cancelled
 ```
+
+## Administración
+
+Rutas solo para el token admin (`NOTIFY_API_TOKEN`); una llave de agente recibe `403`. `{team}` acepta el id o el slug del equipo. Errores: validación → `400`, conflicto (duplicado) → `409`, inexistente → `404`. Los cuerpos van en JSON snake_case y los tiempos en RFC 3339. El hash de una llave nunca se expone; el token de una llave solo se ve al crearla.
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /v1/admin/teams` | | `200 {"teams":[team…]}` |
+| `POST /v1/admin/teams` | `{"slug","name","chat_id"}` | `201 team` |
+| `GET /v1/admin/teams/{team}` | | `200 team` |
+| `PATCH /v1/admin/teams/{team}` | opcionales `slug`, `name`, `chat_id` (solo cambia los que vienen) | `200 team` |
+| `DELETE /v1/admin/teams/{team}` | | `204` (borra miembros, proyectos y llaves en cascada) |
+| `GET /v1/admin/teams/{team}/members` | | `200 {"members":[…]}` |
+| `POST /v1/admin/teams/{team}/members` | `{"name","telegram_user_id"?,"role"}` | `201 member` |
+| `PATCH /v1/admin/members/{id}` | opcionales `name`, `telegram_user_id`, `role` | `200 member` |
+| `DELETE /v1/admin/members/{id}` | | `204` |
+| `GET /v1/admin/teams/{team}/projects` | | `200 {"projects":[…]}` |
+| `POST /v1/admin/teams/{team}/projects` | `{"name","topic"}` | `201 project` |
+| `PATCH /v1/admin/projects/{id}` | opcionales `name`, `topic` | `200 project` |
+| `DELETE /v1/admin/projects/{id}` | | `204` |
+| `GET /v1/admin/teams/{team}/keys` | | `200 {"keys":[…]}` (id, name, prefix, scopes, created_at, last_used_at, revoked_at) |
+| `POST /v1/admin/teams/{team}/keys` | `{"name","scopes":["notify","ask"]}` | `201 {"key":{…},"token":"asn_…"}` (única vez que se ve el token) |
+| `DELETE /v1/admin/keys/{id}` | | `204` (revoca; idempotente) |
+
+Los roles válidos de un miembro son `admin`, `aprobador` y `observador`. Los comandos equivalentes de la CLI están en [admin.md](admin.md).
 
 ## Operación
 

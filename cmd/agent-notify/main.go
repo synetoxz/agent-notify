@@ -3,6 +3,7 @@
 //	agent-notify serve        levanta HTTP (/healthz, /notify, /mcp)
 //	agent-notify whoami [s]   pide al servicio en marcha escuchar s seg. y lista chats/usuarios vistos
 //	agent-notify healthcheck  GET /healthz local; exit 0/1 (HEALTHCHECK de Docker)
+//	agent-notify team|member|project|key …   administra equipos, miembros, proyectos y llaves (ver 'agent-notify team help')
 package main
 
 import (
@@ -50,8 +51,11 @@ func main() {
 		err = healthcheck(cfg)
 	case "version":
 		fmt.Println(version)
+	case "team", "member", "project", "key":
+		runAdmin(cfg, cmd, os.Args[2:])
+		return
 	default:
-		err = fmt.Errorf("subcomando desconocido %q (serve | whoami | healthcheck | version)", cmd)
+		err = fmt.Errorf("subcomando desconocido %q (serve | whoami | healthcheck | team | member | project | key | version)", cmd)
 	}
 	if err != nil {
 		fatal(log, err)
@@ -96,7 +100,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		ask.PollerConfig{Mode: cfg.PollMode, Wait: cfg.PollWait, Interval: cfg.PollInterval}, log)
 	asks.OnCreate = poller.Wake
 
-	handler := httpapi.New(httpapi.Deps{Notify: svc, Ask: asks, Poller: poller, APIToken: cfg.APIToken, Keys: st,
+	handler := httpapi.New(httpapi.Deps{Notify: svc, Ask: asks, Poller: poller, APIToken: cfg.APIToken, Keys: st, Store: st,
 		MCP: mcpserver.New(svc, asks, version, log), Log: log})
 
 	srv := &http.Server{

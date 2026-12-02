@@ -30,6 +30,7 @@ type Deps struct {
 	Poller   *ask.Poller
 	APIToken string
 	Keys     KeyLookup    // puede ser nil: solo se acepta el token admin
+	Store    *store.Store // puede ser nil (tests): sin Store no se registran /v1/admin
 	MCP      http.Handler // puede ser nil (tests)
 	Log      *slog.Logger
 }
@@ -55,6 +56,9 @@ func New(d Deps) http.Handler {
 	mux.Handle("POST /questions/{id}/ack", askScope(s.ackQuestion))
 	mux.Handle("DELETE /questions/{id}", askScope(s.cancelQuestion))
 	mux.Handle("GET /admin/seen", s.auth(s.adminOnly(s.seen)))
+	if d.Store != nil {
+		s.adminRoutes(mux)
+	}
 	if d.MCP != nil {
 		// Los permisos de cada tool se revisan dentro del handler MCP.
 		mux.Handle("/mcp", s.auth(d.MCP))
