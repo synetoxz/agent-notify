@@ -7,7 +7,7 @@
 | Activo | Protección |
 |---|---|
 | Token del bot | Solo vive en el `.env` del host (`chmod 600`). Nunca entra a la imagen, a los logs, a los errores ni al repo |
-| Envío de mensajes | Bearer `NOTIFY_API_TOKEN` (mín. 32 caracteres), comparado en tiempo constante |
+| Envío de mensajes | Bearer: `NOTIFY_API_TOKEN` (administrador, mín. 32 caracteres, comparado en tiempo constante) o una llave por agente con scopes (`notify`, `ask`); de las llaves solo se guarda su sha256 |
 | Respuestas a preguntas | Solo las aceptan los ids de `TELEGRAM_ALLOWED_USER_IDS` |
 | Lectura del grupo | El bot puede mantener el modo privacidad: no lee las conversaciones |
 | Superficie de red | Solo tráfico saliente a Telegram. Sin webhook ni puertos expuestos a internet |
@@ -15,7 +15,7 @@
 
 **Lo que no cubre:**
 - **No hay TLS** entre los agentes y el servicio (es HTTP en la LAN). Si la red no es de confianza, usa un túnel SSH o una VPN.
-- **El bearer es compartido**: cualquier agente con el token puede mandar mensajes y preguntas, y leer o hacer ack de cualquier pregunta. No hay permisos por agente.
+- **Todavía no hay aislamiento entre equipos**: una llave de agente se limita por scopes, pero aún puede leer o hacer ack de preguntas de otros equipos (lo resuelve [#8](https://github.com/synetoxz/agent-notify/issues/8)). El `NOTIFY_API_TOKEN` es de administrador: no lo repartas a los agentes.
 - **Docker publica el puerto por fuera de firewalld.** No cuentes con el firewall del host para filtrar el 8787 (ver [deploy.md](deploy.md)).
 
 ## Secretos

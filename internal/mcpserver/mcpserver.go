@@ -4,13 +4,16 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
+	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"agent-notify/internal/ask"
+	"agent-notify/internal/identity"
 	"agent-notify/internal/notify"
 	"agent-notify/internal/store"
 )
@@ -93,8 +96,12 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 	server := mcp.NewServer(&mcp.Implementation{Name: "agent-notify", Version: version}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{Name: "notify", Description: notifyDescription},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in NotifyInput) (*mcp.CallToolResult, NotifyOutput, error) {
-			res, err := svc.Notify(ctx, "mcp", notify.Request{
+		func(ctx context.Context, req *mcp.CallToolRequest, in NotifyInput) (*mcp.CallToolResult, NotifyOutput, error) {
+			id, err := require(req, identity.ScopeNotify)
+			if err != nil {
+				return nil, NotifyOutput{}, err
+			}
+			res, err := svc.Notify(ctx, id.Source("mcp"), notify.Request{
 				Message: in.Message, Status: in.Status, Title: in.Title, Project: in.Project,
 				Topic: in.Topic, Agent: in.Agent, Silent: in.Silent,
 			})
@@ -106,8 +113,12 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 
 	if asks != nil {
 		mcp.AddTool(server, &mcp.Tool{Name: "ask", Description: askDescription},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in AskInput) (*mcp.CallToolResult, ask.View, error) {
-				q, err := asks.Ask(ctx, "mcp", ask.Request{Question: in.Question, Options: in.Options,
+			func(ctx context.Context, req *mcp.CallToolRequest, in AskInput) (*mcp.CallToolResult, ask.View, error) {
+				id, err := require(req, identity.ScopeAsk)
+				if err != nil {
+					return nil, ask.View{}, err
+				}
+				q, err := asks.Ask(ctx, id.Source("mcp"), ask.Request{Question: in.Question, Options: in.Options,
 					AllowText: in.AllowText, Title: in.Title, Agent: in.Agent, Project: in.Project,
 					Topic: in.Topic, TTLSeconds: in.TTLSeconds})
 				if err != nil {
@@ -124,7 +135,10 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 		mcp.AddTool(server, &mcp.Tool{Name: "get_answer", Description: "Lee el estado de una pregunta hecha con ask. " +
 			"Si sigue \"pending\", espera hasta wait_seconds (default 50) a que el usuario responda. " +
 			"Status: pending | answered | expired | cancelled. Tras actuar sobre la respuesta, llama ack_answer."},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in GetInput) (*mcp.CallToolResult, ask.View, error) {
+			func(ctx context.Context, req *mcp.CallToolRequest, in GetInput) (*mcp.CallToolResult, ask.View, error) {
+				if _, err := require(req, identity.ScopeAsk); err != nil {
+					return nil, ask.View{}, err
+				}
 				wait := in.WaitSeconds
 				if wait == 0 {
 					wait = 50
@@ -139,7 +153,10 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 		mcp.AddTool(server, &mcp.Tool{Name: "ack_answer", Description: "Marca como consumida la respuesta " +
 			"(o la expiración) de una pregunta. Llámala después de actuar según la respuesta; las que no tienen ack " +
 			"aparecen en list_unacked."},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
+			func(ctx context.Context, req *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
+				if _, err := require(req, identity.ScopeAsk); err != nil {
+					return nil, ask.View{}, err
+				}
 				q, err := asks.Ack(in.ID)
 				if err != nil {
 					return nil, ask.View{}, err
@@ -149,7 +166,10 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 
 		mcp.AddTool(server, &mcp.Tool{Name: "cancel_question", Description: "Retira una pregunta pendiente " +
 			"que ya no necesitas (el mensaje en Telegram queda marcado como cancelado)."},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
+			func(ctx context.Context, req *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
+				if _, err := require(req, identity.ScopeAsk); err != nil {
+					return nil, ask.View{}, err
+				}
 				q, err := asks.Cancel(ctx, in.ID)
 				if err != nil {
 					return nil, ask.View{}, err
@@ -160,7 +180,10 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 		mcp.AddTool(server, &mcp.Tool{Name: "list_unacked", Description: "Lista preguntas ya resueltas " +
 			"(respondidas, expiradas o canceladas) cuya respuesta aún no tiene ack. Úsala al retomar trabajo " +
 			"para no perder decisiones del usuario."},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
+			func(ctx context.Context, req *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
+				if _, err := require(req, identity.ScopeAsk); err != nil {
+					return nil, ListOutput{}, err
+				}
 				qs, err := asks.List(storeFilter(in))
 				if err != nil {
 					return nil, ListOutput{}, err
@@ -173,8 +196,37 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 			})
 	}
 
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{Stateless: true, Logger: log})
+	// La autenticación ya la hizo httpapi y dejó la identidad en el contexto.
+	// RequireBearerToken la pasa a las tools en req.Extra.TokenInfo; sin
+	// identidad, la petición se rechaza (falla cerrado).
+	return sdkauth.RequireBearerToken(func(ctx context.Context, _ string, _ *http.Request) (*sdkauth.TokenInfo, error) {
+		id, ok := identity.From(ctx)
+		if !ok {
+			return nil, sdkauth.ErrInvalidToken
+		}
+		sub := "admin"
+		if !id.Admin {
+			sub = "key:" + id.KeyID
+		}
+		return &sdkauth.TokenInfo{UserID: sub, Extra: map[string]any{identityKey: id}}, nil
+	}, &sdkauth.RequireBearerTokenOptions{AllowMissingExpiration: true})(h)
+}
+
+const identityKey = "identity"
+
+// require lee la identidad que puso el middleware y exige el permiso.
+func require(req *mcp.CallToolRequest, scope string) (identity.Identity, error) {
+	var id identity.Identity
+	ok := false
+	if req != nil && req.Extra != nil && req.Extra.TokenInfo != nil {
+		id, ok = req.Extra.TokenInfo.Extra[identityKey].(identity.Identity)
+	}
+	if !ok {
+		return id, fmt.Errorf("%w: petición sin identidad", identity.ErrForbidden)
+	}
+	return id, id.Require(scope)
 }
 
 func storeFilter(in ListInput) store.Filter {

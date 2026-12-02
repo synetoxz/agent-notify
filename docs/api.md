@@ -1,19 +1,27 @@
 # Referencia de API
 
-URL base: `http://<host>:8787`. Todas las rutas, salvo `/healthz`, requieren:
+URL base: `http://<host>:8787`. Todas las rutas, salvo `/healthz`, requieren un bearer:
 
 ```
-Authorization: Bearer <NOTIFY_API_TOKEN>
+Authorization: Bearer <token>
 ```
 
-Si falta o no coincide, responden `401`. Las peticiones y las respuestas son JSON, con un límite de 64 KB por petición.
+El token puede ser:
+
+| Token | Puede |
+|---|---|
+| `NOTIFY_API_TOKEN` (administrador de la instancia) | Todo, incluido `/admin/*` |
+| Llave de agente `asn_…` | Solo lo que permiten sus scopes: `notify` para `POST /notify` y la tool `notify`; `ask` para `/questions` y las tools de preguntas |
+
+Si falta, no coincide o la llave está revocada, la respuesta es `401`. Si la llave no tiene el permiso, `403`; en MCP, un resultado con `isError`. Las llaves se crean con la CLI de administración ([#10](https://github.com/synetoxz/agent-notify/issues/10), pendiente). Las peticiones y las respuestas son JSON, con un límite de 64 KB por petición.
 
 **Códigos de error comunes:**
 
 | Código | Cuándo |
 |---|---|
 | `400` | Validación fallida o JSON inválido. El detalle va en `error` |
-| `401` | Sin token o con token inválido |
+| `401` | Sin token, con token inválido o con una llave revocada |
+| `403` | La llave de agente no tiene el permiso (`notify` o `ask`), o la ruta es solo para el administrador |
 | `404` | Pregunta inexistente |
 | `502` | Telegram rechazó la operación o no respondió tras los reintentos. El token del bot nunca aparece en el detalle |
 | `503` | Modo configuración: falta `TELEGRAM_CHAT_ID` |

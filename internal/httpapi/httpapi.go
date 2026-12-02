@@ -12,17 +12,24 @@ import (
 	"time"
 
 	"agent-notify/internal/ask"
+	"agent-notify/internal/identity"
 	"agent-notify/internal/notify"
 	"agent-notify/internal/store"
 )
 
 const maxBody = 64 << 10
 
+// KeyLookup resuelve una llave de agente (lo implementa *store.Store).
+type KeyLookup interface {
+	LookupAgentKey(raw string, now time.Time) (*store.AgentKey, error)
+}
+
 type Deps struct {
 	Notify   *notify.Service
 	Ask      *ask.Service
 	Poller   *ask.Poller
 	APIToken string
+	Keys     KeyLookup    // puede ser nil: solo se acepta el token admin
 	MCP      http.Handler // puede ser nil (tests)
 	Log      *slog.Logger
 }
@@ -37,32 +44,92 @@ func New(d Deps) http.Handler {
 		d.Log = slog.Default()
 	}
 	s := &Server{Deps: d, apiToken: []byte(d.APIToken)}
+	notifyScope := func(h http.HandlerFunc) http.Handler { return s.auth(s.scope(identity.ScopeNotify, h)) }
+	askScope := func(h http.HandlerFunc) http.Handler { return s.auth(s.scope(identity.ScopeAsk, h)) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
-	mux.Handle("POST /notify", s.auth(http.HandlerFunc(s.notify)))
-	mux.Handle("POST /questions", s.auth(http.HandlerFunc(s.createQuestion)))
-	mux.Handle("GET /questions", s.auth(http.HandlerFunc(s.listQuestions)))
-	mux.Handle("GET /questions/{id}", s.auth(http.HandlerFunc(s.getQuestion)))
-	mux.Handle("POST /questions/{id}/ack", s.auth(http.HandlerFunc(s.ackQuestion)))
-	mux.Handle("DELETE /questions/{id}", s.auth(http.HandlerFunc(s.cancelQuestion)))
-	mux.Handle("GET /admin/seen", s.auth(http.HandlerFunc(s.seen)))
+	mux.Handle("POST /notify", notifyScope(s.notify))
+	mux.Handle("POST /questions", askScope(s.createQuestion))
+	mux.Handle("GET /questions", askScope(s.listQuestions))
+	mux.Handle("GET /questions/{id}", askScope(s.getQuestion))
+	mux.Handle("POST /questions/{id}/ack", askScope(s.ackQuestion))
+	mux.Handle("DELETE /questions/{id}", askScope(s.cancelQuestion))
+	mux.Handle("GET /admin/seen", s.auth(s.adminOnly(s.seen)))
 	if d.MCP != nil {
+		// Los permisos de cada tool se revisan dentro del handler MCP.
 		mux.Handle("/mcp", s.auth(d.MCP))
 	}
 	return mux
 }
 
+// auth resuelve el bearer: primero el token admin (comparación en tiempo
+// constante) y luego las llaves de agente. Guarda la identidad en el contexto.
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(got)), s.apiToken) != 1 {
+		id, ok, err := s.resolve(r)
+		if err != nil {
+			s.Log.Error("auth: error al buscar la llave", "path", r.URL.Path, "err", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "error interno"})
+			return
+		}
+		if !ok {
 			s.Log.Warn("auth rechazada", "path", r.URL.Path, "remote", r.RemoteAddr)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="agent-notify"`)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(identity.With(r.Context(), id)))
 	})
+}
+
+func (s *Server) resolve(r *http.Request) (identity.Identity, bool, error) {
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return identity.Identity{}, false, nil
+	}
+	got = strings.TrimSpace(got)
+	if subtle.ConstantTimeCompare([]byte(got), s.apiToken) == 1 {
+		return identity.Identity{Admin: true}, true, nil
+	}
+	if s.Keys == nil {
+		return identity.Identity{}, false, nil
+	}
+	k, err := s.Keys.LookupAgentKey(got, time.Now())
+	if errors.Is(err, store.ErrNotFound) {
+		return identity.Identity{}, false, nil
+	}
+	if err != nil {
+		return identity.Identity{}, false, err
+	}
+	return identity.Identity{KeyID: k.ID, KeyName: k.Name, TeamID: k.TeamID, Scopes: k.Scopes}, true, nil
+}
+
+// scope exige un permiso a la identidad ya autenticada.
+func (s *Server) scope(scope string, next http.HandlerFunc) http.Handler {
+	return s.guard(func(id identity.Identity) error { return id.Require(scope) }, next)
+}
+
+// adminOnly exige el token admin.
+func (s *Server) adminOnly(next http.HandlerFunc) http.Handler {
+	return s.guard(identity.Identity.RequireAdmin, next)
+}
+
+func (s *Server) guard(check func(identity.Identity) error, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := identity.From(r.Context())
+		if err := check(id); err != nil {
+			s.Log.Warn("permiso denegado", "path", r.URL.Path, "key_id", id.KeyID)
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		next(w, r)
+	})
+}
+
+// source es la etiqueta de origen para los logs de los servicios.
+func source(r *http.Request) string {
+	id, _ := identity.From(r.Context())
+	return id.Source("http")
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -86,7 +153,7 @@ func (s *Server) notify(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	res, err := s.Notify.Notify(r.Context(), "http", req)
+	res, err := s.Notify.Notify(r.Context(), source(r), req)
 	switch {
 	case errors.Is(err, notify.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -121,7 +188,7 @@ func (s *Server) createQuestion(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	q, err := s.Ask.Ask(r.Context(), "http", req)
+	q, err := s.Ask.Ask(r.Context(), source(r), req)
 	if err != nil {
 		s.askErr(w, err)
 		return

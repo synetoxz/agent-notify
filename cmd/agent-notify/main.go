@@ -96,7 +96,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		ask.PollerConfig{Mode: cfg.PollMode, Wait: cfg.PollWait, Interval: cfg.PollInterval}, log)
 	asks.OnCreate = poller.Wake
 
-	handler := httpapi.New(httpapi.Deps{Notify: svc, Ask: asks, Poller: poller, APIToken: cfg.APIToken,
+	handler := httpapi.New(httpapi.Deps{Notify: svc, Ask: asks, Poller: poller, APIToken: cfg.APIToken, Keys: st,
 		MCP: mcpserver.New(svc, asks, version, log), Log: log})
 
 	srv := &http.Server{
