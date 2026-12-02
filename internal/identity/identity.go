@@ -21,12 +21,20 @@ var ErrForbidden = errors.New("sin permiso")
 
 // Identity es el resultado de autenticar una petición.
 type Identity struct {
-	Admin   bool     // ATC_API_TOKEN: todos los equipos y permisos
-	KeyID   string   // id de la llave de agente (vacío si Admin)
-	KeyName string   // nombre de la llave
-	TeamID  string   // equipo de la llave
-	Scopes  []string // permisos de la llave
+	Admin     bool              // ATC_API_TOKEN o admin de instancia en la web: todos los equipos y permisos
+	KeyID     string            // id de la llave de agente (vacío si Admin o web)
+	KeyName   string            // nombre de la llave
+	TeamID    string            // equipo de la llave
+	Scopes    []string          // permisos de la llave
+	WebUserID int64             // id de Telegram de un usuario del backoffice web (0 si no es web)
+	Teams     map[string]string // solo web: team_id -> rol (admin, aprobador, observador)
 }
+
+// IsWeb indica si la identidad viene de una sesión del backoffice web.
+func (i Identity) IsWeb() bool { return i.WebUserID != 0 }
+
+// Role regresa el rol del usuario web en un equipo ("" si no es miembro).
+func (i Identity) Role(teamID string) string { return i.Teams[teamID] }
 
 // Can indica si la identidad tiene el permiso.
 func (i Identity) Can(scope string) bool { return i.Admin || slices.Contains(i.Scopes, scope) }
@@ -47,9 +55,12 @@ func (i Identity) RequireAdmin() error {
 	return fmt.Errorf("%w: solo el administrador de la instancia", ErrForbidden)
 }
 
-// Source arma la etiqueta de origen para los logs: "http", "mcp/key:<id>"…
-// Nunca incluye la llave.
+// Source arma la etiqueta de origen para los logs: "http", "mcp/key:<id>",
+// "http/web:<id>"… Nunca incluye la llave ni tokens.
 func (i Identity) Source(transport string) string {
+	if i.WebUserID != 0 {
+		return fmt.Sprintf("%s/web:%d", transport, i.WebUserID)
+	}
 	if i.Admin || i.KeyID == "" {
 		return transport
 	}

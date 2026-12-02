@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -34,6 +35,9 @@ type Config struct {
 	PollInterval   time.Duration
 	QuestionTTL    time.Duration
 	QuestionMaxTTL time.Duration
+
+	UI        bool   // backoffice web /ui (default on; ATC_UI=off lo desactiva)
+	PublicURL string // ATC_PUBLIC_URL: https://… ; se usa para Secure de cookies y CSRF
 }
 
 // Load lee el entorno. No valida campos obligatorios: eso depende del subcomando.
@@ -61,6 +65,25 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("TELEGRAM_ALLOWED_USER_IDS: %q no es un id numérico", f)
 		}
 		c.AllowedUserIDs[id] = true
+	}
+
+	c.UI = true
+	switch v := strings.TrimSpace(os.Getenv("ATC_UI")); v {
+	case "":
+		// default: activada
+	case "off":
+		c.UI = false
+	case "on":
+	default:
+		return c, fmt.Errorf("ATC_UI debe ser on u off (es %q)", v)
+	}
+
+	c.PublicURL = strings.TrimSpace(os.Getenv("ATC_PUBLIC_URL"))
+	if c.PublicURL != "" {
+		u, err := url.Parse(c.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return c, fmt.Errorf("ATC_PUBLIC_URL debe ser una URL http(s) completa (es %q)", c.PublicURL)
+		}
 	}
 
 	c.PollMode = strings.TrimSpace(os.Getenv("POLL_MODE"))

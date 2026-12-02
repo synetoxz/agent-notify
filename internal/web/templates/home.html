@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Hola, {{.Name}}</h1>
+{{if .Admin}}<p>Eres administrador de esta instancia.</p>{{end}}
+{{if .Roles}}
+<p>Tu acceso:</p>
+<ul>
+  {{range .Roles}}<li>{{.Team}} — {{.Role}}</li>{{end}}
+</ul>
+{{else if not .Admin}}<p class="muted">No tienes equipos asignados.</p>{{end}}
+<form method="post" action="/ui/logout">
+  <button type="submit" class="sec">Salir</button>
+</form>
+{{end}}

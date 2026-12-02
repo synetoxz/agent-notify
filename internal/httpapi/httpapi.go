@@ -15,6 +15,7 @@ import (
 	"atc/internal/identity"
 	"atc/internal/notify"
 	"atc/internal/store"
+	"atc/internal/web"
 )
 
 const maxBody = 64 << 10
@@ -32,6 +33,7 @@ type Deps struct {
 	Keys     KeyLookup    // puede ser nil: solo se acepta el token admin
 	Store    *store.Store // puede ser nil (tests): sin Store no se registran /v1/admin
 	MCP      http.Handler // puede ser nil (tests)
+	Web      *web.Service // puede ser nil (ATC_UI=off): no se registran /ui
 	Log      *slog.Logger
 }
 
@@ -58,6 +60,12 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /admin/seen", s.auth(s.adminOnly(s.seen)))
 	if d.Store != nil {
 		s.adminRoutes(mux)
+	}
+	if d.Web != nil {
+		// El backoffice web: rutas /ui con sus propias cookies y middlewares.
+		// Las sesiones web no autentican /v1, /notify, /questions ni /mcp:
+		// esos siguen exigiendo el bearer; y el bearer no autentica /ui.
+		d.Web.Register(mux)
 	}
 	if d.MCP != nil {
 		// Los permisos de cada tool se revisan dentro del handler MCP.

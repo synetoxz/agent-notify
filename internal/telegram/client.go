@@ -313,6 +313,14 @@ func (c *Client) CreateForumTopic(ctx context.Context, chatID, name string) (int
 	return t.MessageThreadID, nil
 }
 
+// GetMe describe al propio bot. Lo usa el backoffice web para armar el enlace
+// "abre @<bot> y presiona Iniciar" cuando un código no llega por privado.
+func (c *Client) GetMe(ctx context.Context) (User, error) {
+	var u User
+	err := c.call(ctx, "getMe", map[string]any{}, &u)
+	return u, err
+}
+
 type User struct {
 	ID        int64  `json:"id"`
 	IsBot     bool   `json:"is_bot"`

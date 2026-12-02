@@ -116,3 +116,43 @@ func TestPortInvalidaMencionaLaVariableUsada(t *testing.T) {
 		t.Errorf("el error debe mencionar ATC_PORT: %v", err)
 	}
 }
+
+func TestUIDefaultYOff(t *testing.T) {
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("default: %v", err)
+	}
+	if !cfg.UI {
+		t.Error("sin ATC_UI el backoffice debe estar activado")
+	}
+	t.Setenv("ATC_UI", "off")
+	cfg, err = Load()
+	if err != nil || cfg.UI {
+		t.Errorf("ATC_UI=off: UI=%v err=%v; quiero false, nil", cfg.UI, err)
+	}
+	t.Setenv("ATC_UI", "on")
+	if cfg, err = Load(); err != nil || !cfg.UI {
+		t.Errorf("ATC_UI=on: UI=%v err=%v", cfg.UI, err)
+	}
+}
+
+func TestUIValorInvalido(t *testing.T) {
+	t.Setenv("ATC_UI", "quizá")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATC_UI") {
+		t.Errorf("el error debe mencionar ATC_UI: %v", err)
+	}
+}
+
+func TestPublicURL(t *testing.T) {
+	t.Setenv("ATC_PUBLIC_URL", "https://atc.example.com")
+	cfg, err := Load()
+	if err != nil || cfg.PublicURL != "https://atc.example.com" {
+		t.Errorf("PublicURL = %q, err = %v", cfg.PublicURL, err)
+	}
+	for _, bad := range []string{"atc.example.com", "ftp://x", "https://"} {
+		t.Setenv("ATC_PUBLIC_URL", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATC_PUBLIC_URL") {
+			t.Errorf("ATC_PUBLIC_URL=%q: se esperaba error, hubo %v", bad, err)
+		}
+	}
+}

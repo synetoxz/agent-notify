@@ -120,6 +120,28 @@ func TestThreadNotFound(t *testing.T) {
 	}
 }
 
+func TestGetMe(t *testing.T) {
+	f := telegramtest.New(t)
+	c := newClient(f.URL, &sleeps{}, nil)
+	u, err := c.GetMe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Username != "mock_bot" || u.ID != 987654 {
+		t.Fatalf("u=%+v", u)
+	}
+}
+
+func TestGetMeError(t *testing.T) {
+	f := telegramtest.New(t)
+	bad := telegramtest.Reply{Status: 502, Body: "bad gateway"}
+	f.Enqueue("getMe", bad, bad, bad, bad)
+	_, err := newClient(f.URL, &sleeps{}, nil).GetMe(context.Background())
+	if err == nil {
+		t.Fatal("esperaba error tras agotar los reintentos")
+	}
+}
+
 // El token va en la URL y net/http lo mete en *url.Error: nunca debe salir.
 func TestNetworkErrorRedactsToken(t *testing.T) {
 	f := telegramtest.New(t)

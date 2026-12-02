@@ -25,6 +25,10 @@ var ErrExpired = errors.New("vencido")
 const (
 	// codeRequestEvery limita la emisión de códigos a una por minuto por usuario.
 	codeRequestEvery = time.Minute
+	// codesPerDay limita los códigos por usuario en 24 h. Sin este tope, alguien
+	// que pidiera un código por minuto para una víctima tendría 5 intentos por
+	// minuto y una probabilidad alta de acertar en meses.
+	codesPerDay = 10
 	// maxLoginAttempts: al llegar a este número de fallos el código se quema.
 	maxLoginAttempts = 5
 	// useragentMax: tamaño máximo del user agent guardado.
@@ -83,6 +87,14 @@ func (s *Store) CreateLoginCode(tgID int64, browserNonce string, now time.Time, 
 	}
 	if recent > 0 {
 		return "", fmt.Errorf("%w: ya se pidió un código hace menos de %v", ErrRateLimited, codeRequestEvery)
+	}
+	var today int
+	if err := tx.QueryRow(`SELECT count(*) FROM login_codes WHERE telegram_user_id = ? AND created_at > ?`,
+		tgID, now.Add(-24*time.Hour).Unix()).Scan(&today); err != nil {
+		return "", err
+	}
+	if today >= codesPerDay {
+		return "", fmt.Errorf("%w: ya se pidieron %d códigos en 24 h", ErrRateLimited, codesPerDay)
 	}
 	code, err := sixDigitCode()
 	if err != nil {
@@ -183,6 +195,71 @@ func (s *Store) ConsumeLoginCode(tgID int64, browserNonce, code string, now time
 	return tx.Commit()
 }
 
+// ConsumeLoginCodeByBrowser valida el código vivo ligado al navegador (el
+// nonce de su cookie) sin necesitar el id del usuario: el backoffice web
+// guarda el usuario en el servidor, así que la cookie solo lleva el nonce.
+// Misma semántica y misma atomicidad que ConsumeLoginCode; regresa el id del
+// usuario al que pertenecía el código.
+func (s *Store) ConsumeLoginCodeByBrowser(browserNonce, code string, now time.Time) (int64, error) {
+	now = now.UTC()
+	code = strings.TrimSpace(code)
+	if strings.TrimSpace(browserNonce) == "" {
+		return 0, fmt.Errorf("%w: falta el nonce del navegador", ErrInvalid)
+	}
+	if !sixDigitsRe.MatchString(code) {
+		return 0, fmt.Errorf("%w: el código debe ser de 6 dígitos", ErrInvalid)
+	}
+	// Lectura, conteo de intentos y consumo en una sola transacción (como
+	// ConsumeLoginCode): la conexión única evita carreras entre intentos.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var id string
+	var tgID int64
+	var storedCode []byte
+	var attempts int64
+	var expires int64
+	err = tx.QueryRow(`SELECT id, telegram_user_id, code_hash, attempts, expires_at FROM login_codes
+		WHERE used_at IS NULL AND browser_hash = ?
+		ORDER BY created_at DESC, id DESC LIMIT 1`, hashKey(browserNonce)).
+		Scan(&id, &tgID, &storedCode, &attempts, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if now.Unix() > expires {
+		return 0, ErrExpired
+	}
+	if attempts >= maxLoginAttempts {
+		return 0, ErrExpired
+	}
+	if subtle.ConstantTimeCompare(storedCode, hashKey(code)) != 1 {
+		if err := burnAttempt(tx, id); err != nil {
+			return 0, err
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+		return 0, fmt.Errorf("%w: código incorrecto", ErrInvalid)
+	}
+	res, err := tx.Exec(`UPDATE login_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND attempts < ?`,
+		now.Unix(), id, maxLoginAttempts)
+	if err != nil {
+		return 0, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return 0, ErrNotFound // otro consumo se ganó la carrera
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return tgID, nil
+}
+
 // newSessionToken genera 32 bytes aleatorios en base64url (43 caracteres).
 func newSessionToken() (string, error) {
 	b := make([]byte, 32)
@@ -257,6 +334,26 @@ func (s *Store) CreateWebSession(tgID int64, ua string, now time.Time, ttl time.
 // GetWebSession busca por id (incluye revocadas).
 func (s *Store) GetWebSession(id string) (*WebSession, error) {
 	return scanSession(s.db.QueryRow(`SELECT `+wsCols+` FROM web_sessions WHERE id = ?`, id))
+}
+
+// ListWebSessions regresa las sesiones de un usuario, de la más nueva a la más
+// vieja (incluye revocadas; es la vista que usará el backoffice).
+func (s *Store) ListWebSessions(tgID int64) ([]*WebSession, error) {
+	rows, err := s.db.Query(`SELECT `+wsCols+` FROM web_sessions WHERE telegram_user_id = ?
+		ORDER BY created_at DESC, id DESC`, tgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*WebSession{}
+	for rows.Next() {
+		w, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }
 
 // LookupWebSession regresa la sesión activa que corresponde al token, o

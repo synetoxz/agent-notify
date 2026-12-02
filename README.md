@@ -25,6 +25,7 @@ Todo el tráfico sale hacia `api.telegram.org`: no hay webhook, ni puertos abier
 - **Preguntas** con botones, respuesta libre, expiración y una **lista de usuarios autorizados** para responder.
 - **Entrega con ack:** la respuesta se le sigue entregando al agente hasta que confirma que la consumió, así que sobrevive a caídas.
 - **Tres formas de usarlo:** HTTP, **MCP** (streamable HTTP) y dos CLIs en bash: `tg-notify` y `tg-ask`.
+- **Backoffice web (`/ui`):** login con código de un solo uso que llega por Telegram y sesiones por cookie (ver [docs/backoffice.md](docs/backoffice.md)).
 - **Tráfico bajo control:** solo consulta a Telegram mientras hay preguntas abiertas (configurable).
 - **Imagen mínima:** distroless, sin root, filesystem de solo lectura, unos 20 MB y estado en SQLite.
 - **El token nunca se filtra:** no aparece en logs, errores, la imagen ni el repo (hay tests que lo verifican).
@@ -126,6 +127,8 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 | `POLL_INTERVAL_SECONDS` | no | `0` | Pausa extra entre lecturas |
 | `QUESTION_TTL_SECONDS` | no | `3600` | Vigencia por defecto de una pregunta |
 | `TELEGRAM_API_BASE` | no | `https://api.telegram.org` | Para tests con un mock |
+| `ATC_UI` | no | `on` | Backoffice web `/ui`: `off` lo desactiva (ver [docs/backoffice.md](docs/backoffice.md)) |
+| `ATC_PUBLIC_URL` | no | — | URL pública `https://…` (o `http://…`): pone `Secure` en las cookies y sirve para verificar el `Origin` en los POST de `/ui` |
 
 **Compatibilidad con agent-notify:** las variables viejas `NOTIFY_API_TOKEN` y `NOTIFY_PORT` siguen valiendo en el servidor (con un warning de obsolescencia en el log); si están `ATC_API_TOKEN`/`ATC_PORT`, ganan. Los clientes bash (`tg-notify`, `tg-ask`) aceptan `ATC_URL`, `ATC_API_TOKEN` y `ATC_AGENT`, y si no están, usan las viejas `NOTIFY_URL`, `NOTIFY_API_TOKEN` y `NOTIFY_AGENT`; la config vive en `~/.config/atc/env` y si no existe se lee `~/.config/agent-notify/env`. En compose, pon `ATC_DATA_VOLUME=agent-notify_data` para conservar los datos de una instalación anterior (ver [docs/deploy.md](docs/deploy.md)).
 
@@ -134,6 +137,7 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 | Guía | Contenido |
 |---|---|
 | [docs/telegram-setup.md](docs/telegram-setup.md) | Bot, grupo, temas, permisos, modo privacidad e ids |
+| [docs/backoffice.md](docs/backoffice.md) | Backoffice web: login con código de un solo uso, sesiones y seguridad |
 | [docs/admin.md](docs/admin.md) | Administración: equipos, miembros, proyectos y llaves de agente |
 | [docs/deploy.md](docs/deploy.md) | Despliegue, red y firewall, actualización (incluida la migración desde agent-notify), respaldo, rollback y diagnóstico |
 | [docs/agents.md](docs/agents.md) | Integración con Claude Code (MCP, hooks, skill), opencode, Kiro y scripts |

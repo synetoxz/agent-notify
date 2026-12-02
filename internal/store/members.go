@@ -173,6 +173,43 @@ func (s *Store) ApproverIDs(teamID string) (map[int64]bool, error) {
 	return out, rows.Err()
 }
 
+// IsMember indica si el usuario de Telegram es miembro de algún equipo.
+// El backoffice web la usa para decidir quién puede pedir código de login.
+func (s *Store) IsMember(tgID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM members WHERE telegram_user_id = ?`, tgID).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// Membership es el rol de un usuario de Telegram en un equipo.
+type Membership struct {
+	TeamID string
+	Role   string
+}
+
+// MembershipsFor lista los equipos y el rol del usuario en cada uno. Los
+// permisos web se calculan en cada request desde aquí: quitar a alguien de un
+// equipo surte efecto en la siguiente petición.
+func (s *Store) MembershipsFor(tgID int64) ([]Membership, error) {
+	rows, err := s.db.Query(`SELECT team_id, role FROM members WHERE telegram_user_id = ? ORDER BY team_id`, tgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Membership{}
+	for rows.Next() {
+		var m Membership
+		if err := rows.Scan(&m.TeamID, &m.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // tgArg: nil de Go a NULL de SQLite para telegram_user_id.
 func tgArg(tg *int64) any {
 	if tg == nil {

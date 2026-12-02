@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -326,6 +327,40 @@ func (s *Store) Seen() ([]SeenChat, []SeenUser, error) {
 		users = append(users, u)
 	}
 	return chats, users, rows.Err()
+}
+
+// LookupSeenUsername busca el id de un usuario visto por su @usuario
+// (comparación case-insensitive, como Telegram). ErrNotFound si no lo vio
+// nunca el bot.
+func (s *Store) LookupSeenUsername(username string) (int64, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return 0, ErrNotFound
+	}
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM seen_users WHERE lower(username) = lower(?)
+		ORDER BY last_seen DESC LIMIT 1`, username).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// SeenUserName regresa el nombre guardado de un usuario visto; ErrNotFound si
+// el bot no lo vio nunca.
+func (s *Store) SeenUserName(id int64) (string, error) {
+	var name string
+	err := s.db.QueryRow(`SELECT name FROM seen_users WHERE id = ?`, id).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 // ---------- questions ----------

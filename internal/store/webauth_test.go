@@ -626,3 +626,24 @@ func TestCreateLoginCodeConcurrent(t *testing.T) {
 		t.Errorf("códigos en la base = %d, quiero 1", n)
 	}
 }
+
+// Tope diario: con un código por minuto, al 11.º del día ya no se emite.
+func TestLoginCodeDailyCap(t *testing.T) {
+	s := openTemp(t)
+	defer s.Close()
+	t0 := time.Unix(1_800_000_000, 0)
+	for i := range codesPerDay {
+		if _, err := s.CreateLoginCode(42, "nonce", t0.Add(time.Duration(i)*2*time.Minute), time.Minute); err != nil {
+			t.Fatalf("código %d: %v", i+1, err)
+		}
+	}
+	if _, err := s.CreateLoginCode(42, "nonce", t0.Add(time.Duration(codesPerDay)*2*time.Minute), time.Minute); !errors.Is(err, ErrRateLimited) {
+		t.Errorf("código %d del día: err = %v, quiero ErrRateLimited", codesPerDay+1, err)
+	}
+	if _, err := s.CreateLoginCode(42, "nonce", t0.Add(25*time.Hour), time.Minute); err != nil {
+		t.Errorf("al día siguiente: %v", err)
+	}
+	if _, err := s.CreateLoginCode(43, "nonce", t0.Add(time.Duration(codesPerDay)*2*time.Minute), time.Minute); err != nil {
+		t.Errorf("otro usuario no comparte el tope: %v", err)
+	}
+}

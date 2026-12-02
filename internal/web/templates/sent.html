@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Revisa tu Telegram</h1>
+<p>Si tu cuenta tiene acceso, te mandamos un código por mensaje privado. Escribe el código de 6 dígitos para entrar.</p>
+{{if .Error}}<p class="err">{{.Error}}</p>{{end}}
+<form method="post" action="/ui/login/code">
+  <label for="code">Código</label>
+  <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required autofocus>
+  <button type="submit">Entrar</button>
+</form>
+<p class="hint">El código vence en 5 minutos. Si no te llega,
+{{if .BotUser}}abre <a href="https://t.me/{{.BotUser}}">@{{.BotUser}}</a>{{else}}abre el bot que manda los avisos al grupo{{end}}
+en Telegram y presiona Iniciar.</p>
+{{end}}

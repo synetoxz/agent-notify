@@ -28,6 +28,7 @@ import (
 	"atc/internal/notify"
 	"atc/internal/store"
 	"atc/internal/telegram"
+	"atc/internal/web"
 )
 
 var version = "dev"
@@ -103,8 +104,18 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		ask.PollerConfig{Mode: cfg.PollMode, Wait: cfg.PollWait, Interval: cfg.PollInterval}, log)
 	asks.OnCreate = poller.Wake
 
+	// Backoffice web (issue #22): solo si ATC_UI no está en off. Las sesiones
+	// web usan cookies propias y no sirven para las rutas del API.
+	var webSvc *web.Service
+	if cfg.UI {
+		webSvc = web.New(web.Deps{Store: st, Sender: svc, Bot: tg, Admins: cfg.AllowedUserIDs,
+			PublicURL: cfg.PublicURL, Log: log})
+	} else {
+		log.Info("ui", "enabled", false)
+	}
+
 	handler := httpapi.New(httpapi.Deps{Notify: svc, Ask: asks, Poller: poller, APIToken: cfg.APIToken, Keys: st, Store: st,
-		MCP: mcpserver.New(svc, asks, version, log), Log: log})
+		MCP: mcpserver.New(svc, asks, version, log), Web: webSvc, Log: log})
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
@@ -120,6 +131,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 
 	go poller.Run(ctx)
 	go asks.RunExpirer(ctx, 15*time.Second)
+	go purgeLoop(ctx, st, webSvc, log)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -140,6 +152,31 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// purgeLoop borra cada hora lo vencido (códigos de login, sesiones web
+// cerradas hace más de 30 días) y el estado interno de los límites por IP.
+func purgeLoop(ctx context.Context, st *store.Store, webSvc *web.Service, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			codes, sessions, err := st.PurgeExpired(time.Now())
+			if err != nil {
+				log.Error("purge", "error", err.Error())
+				continue
+			}
+			if webSvc != nil {
+				webSvc.Cleanup()
+			}
+			if codes > 0 || sessions > 0 {
+				log.Info("purge", "codes", codes, "sessions", sessions)
+			}
+		}
+	}
 }
 
 // whoami consulta al servicio en ejecución (que es el único que puede leer de
