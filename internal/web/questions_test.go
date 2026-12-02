@@ -317,8 +317,8 @@ func TestWebListaFiltrosYPaginacion(t *testing.T) {
 	for i := 1; i < 55; i++ {
 		askIn(t, e, team, "pregunta "+strconv.Itoa(i), []string{"a"})
 	}
-	// La respondida se crea al final: el orden de la lista es created_at DESC
-	// (en segundos), así que así cae en la página 0 de forma determinista.
+	// La respondida se crea al final: el orden es created_at DESC con rowid
+	// como desempate, así que cae en la página 0 de forma determinista.
 	q0 := askIn(t, e, team, "¿Despliego?", []string{"Sí", "No"})
 	// Una respondida para el filtro de estado.
 	resp := postEnv(t, e, j, "/ui/questions/"+q0.ID+"/answer", url.Values{"option": {"0"}}, nil)

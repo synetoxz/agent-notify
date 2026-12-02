@@ -579,7 +579,9 @@ func (s *Store) ListQuestions(f Filter) ([]*Question, error) {
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	where += ` ORDER BY created_at DESC LIMIT ` + strconv.Itoa(f.Limit)
+	// rowid desempata las preguntas creadas en el mismo segundo: sin él, la
+	// paginación por offset podía repetir o saltarse filas.
+	where += ` ORDER BY created_at DESC, rowid DESC LIMIT ` + strconv.Itoa(f.Limit)
 	if f.Offset > 0 {
 		where += ` OFFSET ` + strconv.Itoa(f.Offset)
 	}
