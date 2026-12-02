@@ -72,6 +72,15 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+
+	boot, err := st.BootstrapDefault(cfg.ChatID, cfg.AllowedUserIDs, time.Now())
+	if err != nil {
+		return fmt.Errorf("bootstrap: %w", err)
+	}
+	if boot != (store.BootstrapResult{}) {
+		log.Info("bootstrap", "team", "default", "created", boot.Created, "chat_set", boot.ChatSet, "added_approvers", boot.AddedMembers)
+	}
+
 	if cfg.ChatID == "" {
 		log.Warn("modo configuración: falta TELEGRAM_CHAT_ID; los envíos responden 503. Corre 'agent-notify whoami' para obtenerlo")
 	}
