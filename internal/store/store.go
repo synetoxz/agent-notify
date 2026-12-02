@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS seen_chats (
 CREATE TABLE IF NOT EXISTS seen_users (
   id INTEGER PRIMARY KEY, name TEXT, username TEXT, last_seen INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS teams (
+  id         TEXT PRIMARY KEY,
+  slug       TEXT NOT NULL UNIQUE,
+  name       TEXT NOT NULL,
+  chat_id    TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `
 
 // Open abre (o crea) la base. Si existe legacyJSON (el topics.json de la v1) y
