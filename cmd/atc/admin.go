@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -30,6 +31,14 @@ func runAdmin(cfg config.Config, cmd string, args []string) {
 func runAdminCmd(cfg config.Config, cmd string, args []string) error {
 	if cfg.APIToken == "" {
 		return errors.New("falta ATC_API_TOKEN en .env")
+	}
+	// audit no lleva subcomando, solo flags.
+	if cmd == "audit" {
+		if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
+			fmt.Fprint(os.Stderr, adminUsage(cmd))
+			return nil
+		}
+		return runAudit(cfg, args)
 	}
 	sub := ""
 	if len(args) > 0 {
@@ -84,9 +93,67 @@ func adminUsage(cmd string) string {
   revoke <id>              revoca la llave
 
 `
+	case "audit":
+		return `Uso: atc audit [flags]
+
+  --team t      equipo (id o slug)
+  --actor a     actor exacto (admin-token, web:<id>, key:<id>…)
+  --action x    acción exacta (team.create, member.add, key.revoke, login.ok…)
+  --since f     desde esa fecha (YYYY-MM-DD o RFC3339)
+  --limit n     cuántos eventos (default 100, máx. 1000)
+
+`
 	default:
 		return ""
 	}
+}
+
+// ---------- audit ----------
+
+// runAudit consulta GET /v1/admin/audit con los filtros y lo imprime como
+// tabla. Uso: atc audit [--team t] [--actor a] [--action x] [--since f] [--limit n]
+func runAudit(cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, adminUsage("audit")) }
+	team := fs.String("team", "", "equipo (id o slug)")
+	actor := fs.String("actor", "", "actor exacto (admin-token, web:<id>, key:<id>…)")
+	action := fs.String("action", "", "acción exacta (team.create, login.ok…)")
+	since := fs.String("since", "", "desde (YYYY-MM-DD o RFC3339)")
+	limit := fs.Int("limit", 100, "cuántos eventos (máx. 1000)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	v := url.Values{}
+	if *team != "" {
+		v.Set("team", *team)
+	}
+	if *actor != "" {
+		v.Set("actor", *actor)
+	}
+	if *action != "" {
+		v.Set("action", *action)
+	}
+	if *since != "" {
+		v.Set("since", *since)
+	}
+	if *limit > 0 {
+		v.Set("limit", strconv.Itoa(*limit))
+	}
+	status, m, err := apiCall(cfg, http.MethodGet, "/v1/admin/audit?"+v.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	if m, err = mustOK(status, m); err != nil {
+		return err
+	}
+	tw := newTable()
+	fmt.Fprintln(tw, "FECHA\tACTOR\tTEAM\tACTION\tTARGET\tDETAIL")
+	for _, e := range m["audit"].([]any) {
+		x := e.(map[string]any)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", ftime(x["at"]), x["actor"], x["team_id"],
+			x["action"], x["target"], x["detail"])
+	}
+	return tw.Flush()
 }
 
 // ---------- cliente ----------

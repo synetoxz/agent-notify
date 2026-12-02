@@ -36,8 +36,11 @@ type AuditEntry struct {
 
 // AuditFilter selecciona qué eventos lista ListAudit. Los campos vacíos no
 // filtran; Limit 0 usa el default (100) y se recorta al máximo (1000).
+// Teams es la alternativa a TeamID para varios equipos (backoffice web): con
+// ella, los eventos sin equipo (logins) quedan fuera.
 type AuditFilter struct {
 	TeamID string
+	Teams  []string
 	Actor  string
 	Action string
 	Since  time.Time
@@ -90,6 +93,16 @@ func (s *Store) ListAudit(f AuditFilter) ([]*AuditEntry, error) {
 	if f.TeamID != "" {
 		where += ` AND team_id = ?`
 		args = append(args, f.TeamID)
+	} else if len(f.Teams) > 0 {
+		where += ` AND team_id IN (`
+		for i, t := range f.Teams {
+			if i > 0 {
+				where += `,`
+			}
+			where += `?`
+			args = append(args, t)
+		}
+		where += `)`
 	}
 	if f.Actor != "" {
 		where += ` AND actor = ?`
@@ -127,6 +140,17 @@ func (s *Store) ListAudit(f AuditFilter) ([]*AuditEntry, error) {
 		out = append(out, &e)
 	}
 	return out, rows.Err()
+}
+
+// PurgeAudit borra los eventos anteriores a before y regresa cuántos borró.
+// La llama el ciclo de purga diario con la retención configurada.
+func (s *Store) PurgeAudit(before time.Time) (int, error) {
+	res, err := s.db.Exec(`DELETE FROM audit_log WHERE at < ?`, before.UTC().Unix())
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }
 
 // auditCount es helper de pruebas y depuración.

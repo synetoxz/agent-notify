@@ -156,3 +156,27 @@ func TestPublicURL(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditRetentionDays(t *testing.T) {
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AuditRetentionDays != 180 {
+		t.Errorf("default = %d, quiero 180", cfg.AuditRetentionDays)
+	}
+	t.Setenv("ATC_AUDIT_RETENTION_DAYS", "30")
+	if cfg, err = Load(); err != nil || cfg.AuditRetentionDays != 30 {
+		t.Errorf("30 días = %d, %v", cfg.AuditRetentionDays, err)
+	}
+	t.Setenv("ATC_AUDIT_RETENTION_DAYS", "0")
+	if cfg, err = Load(); err != nil || cfg.AuditRetentionDays != 0 {
+		t.Errorf("0 días = %d, %v; 0 es válido (no purgar)", cfg.AuditRetentionDays, err)
+	}
+	for _, bad := range []string{"-1", "x", "30.5"} {
+		t.Setenv("ATC_AUDIT_RETENTION_DAYS", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ATC_AUDIT_RETENTION_DAYS") {
+			t.Errorf("ATC_AUDIT_RETENTION_DAYS=%q: se esperaba error, hubo %v", bad, err)
+		}
+	}
+}

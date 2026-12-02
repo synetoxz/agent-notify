@@ -96,3 +96,20 @@ Para revocar el acceso de un agente:
 ```
 
 La llave deja de funcionar al instante (401) y queda listada como revocada.
+
+## Bitácora de auditoría
+
+Toda mutación (por API, CLI o web) queda en la bitácora, junto con los logins
+y las respuestas a preguntas. Se consulta por la web (`/ui/audit`), por HTTP
+(`GET /v1/admin/audit`) y por la CLI:
+
+```bash
+/atc audit                        # últimos 100 eventos
+/atc audit --team <team> --action key.create
+/atc audit --actor web:123456789 --since 2026-01-01 --limit 500
+```
+
+Nunca hay tokens, códigos ni cuerpos de mensajes en la bitácora; el detalle es
+un JSON corto con los campos no sensibles. La retención se ajusta con
+`ATC_AUDIT_RETENTION_DAYS` (default 180). Más detalles en
+[backoffice.md](backoffice.md#bitácora-de-auditoría-issue-25).

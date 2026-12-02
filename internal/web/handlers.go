@@ -38,7 +38,7 @@ func (s *Service) loginForm(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.renderPage(w, http.StatusOK, "login", pageData{Title: "Entrar"})
+	s.renderPage(w, http.StatusOK, "login", pageData{Title: "Entrar", BotUser: s.botUsername(r.Context())})
 }
 
 func cookieValue(r *http.Request, name string) string {
@@ -199,8 +199,9 @@ func reasonOf(err error) string {
 	}
 }
 
-// auditLogin escribe login.ok / login.fail en la bitácora. Nunca incluye el
-// código ni el nonce: solo el motivo genérico.
+// auditLogin escribe en la bitácora un evento con actor web:<id> (login.ok,
+// login.fail, logout). Nunca incluye el código ni el nonce: solo el motivo
+// genérico.
 func (s *Service) auditLogin(action string, tgID int64, r *http.Request, detail map[string]string) {
 	actor := "web"
 	if tgID != 0 {
@@ -228,6 +229,12 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := s.webUserName(id.WebUserID)
+	canAudit := id.Admin
+	for _, role := range id.Teams {
+		if role == store.RoleAdmin {
+			canAudit = true
+		}
+	}
 	ts, err := s.admin.ListTeams(id)
 	if err != nil {
 		s.Log.Error("web: no se pudo listar los equipos", "err", err)
@@ -259,18 +266,20 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(cards, func(a, b teamCard) int { return strings.Compare(a.Name, b.Name) })
 	okMsg, flash := flashOf(r)
 	s.renderPage(w, http.StatusOK, "home", pageData{
-		Title: "Equipos", Name: name, Admin: id.Admin,
+		Title: "Equipos", Name: name, Admin: id.Admin, CanAudit: canAudit,
 		Ok: okMsg, Flash: flash, Teams: cards,
 	})
 }
 
-// logout (POST /ui/logout): revoca la sesión y borra la cookie.
+// logout (POST /ui/logout): revoca la sesión y borra la cookie. Queda en la
+// bitácora como logout con actor web:<id> (si había sesión válida).
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	if tok := cookieValue(r, cookieSession); tok != "" {
 		if ws, err := s.Store.LookupWebSession(tok, s.now(), sessionIdle); err == nil {
 			if err := s.Store.RevokeWebSession(ws.ID, s.now()); err != nil {
 				s.Log.Error("logout: no se pudo revocar", "error", err.Error())
 			}
+			s.auditLogin("logout", ws.TelegramUserID, r, nil)
 		}
 	}
 	secure := strings.HasPrefix(s.PublicURL, "https://")

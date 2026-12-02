@@ -113,8 +113,9 @@ crudos.
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
   `Cache-Control: no-store`. Sin JavaScript y sin estilos en línea (el CSS va
   en `/ui/assets/style.css`, embebido en el binario).
-- **Auditoría:** `login.ok` y `login.fail` quedan en la bitácora con actor
-  `web:<id>`; nunca se registran el código, el nonce ni tokens.
+- **Auditoría:** `login.ok`, `login.fail` y `logout` quedan en la bitácora con
+  actor `web:<id>`; nunca se registran el código, el nonce ni tokens (ver
+  [Bitácora de auditoría](#bitácora-de-auditoría-issue-25)).
 - **Purga:** cada hora se borran códigos vencidos y sesiones cerradas hace
   más de 30 días.
 
@@ -124,6 +125,7 @@ crudos.
 |---|---|---|
 | `ATC_UI` | `on` | `off` desactiva el backoffice por completo (no hay rutas `/ui`) |
 | `ATC_PUBLIC_URL` | — | URL pública del servicio (`https://…`): `Secure` en cookies y verificación de `Origin` |
+| `ATC_AUDIT_RETENTION_DAYS` | `180` | Días que se conserva la bitácora de auditoría; `0` no purga |
 
 Nota: si sirves `/ui` por HTTP plano dentro de tu red, no pongas
 `ATC_PUBLIC_URL`; las cookies seguirán funcionando sin `Secure`. Ponlo solo si
@@ -137,6 +139,50 @@ acceso puede entrar.
 ## Por qué la respuesta no revela quién es miembro
 
 Pedir un código responde siempre la misma pantalla, y el código se manda en segundo plano: si la respuesta esperara a Telegram, tardaría más para las cuentas reales y el tiempo delataría quién es miembro.
+
+## Bitácora de auditoría (issue #25)
+
+Toda acción administrativa queda registrada en la bitácora (tabla `audit_log`):
+
+| Evento | Actor |
+|---|---|
+| `team.create` / `team.update` / `team.delete` | quien la hizo |
+| `member.add` / `member.update` / `member.remove` | idem |
+| `project.add` / `project.update` / `project.remove` | idem |
+| `key.create` / `key.revoke` | idem |
+| `login.ok` / `login.fail` / `logout` | `web:<id>` |
+| `question.answer` | `telegram:<id>` o `web:<id>` |
+
+- **Actor:** `admin-token` (API `/v1/admin` y CLI, que la usan), `key:<id>` si
+  fuera una llave de agente, o `web:<id de Telegram>` si viene del backoffice.
+  Como las mutaciones se registran en `internal/admin` (donde vive la lógica),
+  cubren a la API, la CLI y la web por igual.
+- **Nunca hay secretos en el detalle:** tokens y hashes de llaves, códigos de
+  login, nonces y cuerpos de mensajes jamás se registran. Lo que cambia es lo
+  que se anota (`slug`, nombre, rol, scopes, campos cambiados); el chat del
+  equipo solo aparece como `"chat_changed": true`.
+- **Disponibilidad antes que auditoría estricta:** si la escritura de la
+  auditoría falla, la operación **ya se hizo y sigue**; el error solo se
+  loguea. Prefiere un sistema usable con un hueco en la bitácora antes que
+  bloquear la administración por un fallo de la bitácora.
+
+### Consultar
+
+- **`/ui/audit`** (backoffice): el admin de instancia ve todo, incluidos los
+  eventos sin equipo (logins y logouts); un `admin` de equipo ve solo los
+  eventos de los equipos donde tiene ese rol; `aprobador` y `observador`
+  reciben 403. Filtros GET: equipo, actor, acción, fecha desde (`YYYY-MM-DD`)
+  y límite (100). El enlace aparece en `/ui/` solo para quien puede verla.
+- **`GET /v1/admin/audit`** (solo token admin): los mismos filtros, con
+  `since` en RFC3339 o `YYYY-MM-DD` y `limit` hasta 1000. JSON.
+- **`atc audit [--team t] [--actor a] [--action x] [--since f] [--limit n]`**
+  (CLI): tabla en texto. Requiere el servicio arriba y `ATC_API_TOKEN`.
+
+### Retención
+
+`ATC_AUDIT_RETENTION_DAYS` (default **180**) define cuántos días se conserva
+la bitácora; `0` desactiva la purga. La purga corre una vez al día (y al
+arrancar el servicio) con `store.PurgeAudit`.
 
 ## Preguntas
 

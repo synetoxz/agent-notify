@@ -85,8 +85,10 @@ func New(d Deps) *Service {
 	if d.Admins == nil {
 		d.Admins = map[int64]bool{}
 	}
+	asvc := admin.New(d.Store)
+	asvc.Log = d.Log
 	return &Service{Deps: d,
-		admin:   admin.New(d.Store),
+		admin:   asvc,
 		limCode: newIPLimiter(codeReqPerIP, ipWindow, d.Now),
 		limTry:  newIPLimiter(codeTryPerIP, ipWindow, d.Now),
 	}
@@ -117,6 +119,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /ui/questions", get(s.questionsScreen))
 	mux.Handle("GET /ui/questions/{id}", get(s.questionScreen))
 	mux.Handle("POST /ui/questions/{id}/answer", post(s.questionAnswerUI))
+	mux.Handle("GET /ui/audit", get(s.auditScreen))
 	mux.Handle("POST /ui/teams", post(s.teamCreateUI))
 	mux.Handle("POST /ui/teams/{team}/settings", post(s.teamSettingsUI))
 	mux.Handle("POST /ui/teams/{team}/delete", post(s.teamDeleteUI))

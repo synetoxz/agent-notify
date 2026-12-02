@@ -124,6 +124,37 @@ func TestAuditLimit(t *testing.T) {
 	}
 }
 
+func TestPurgeAudit(t *testing.T) {
+	s := openTemp(t)
+	defer s.Close()
+	t0 := time.Unix(1_800_000_000, 0)
+	for i := 0; i < 5; i++ {
+		if err := s.Audit(AuditEntry{At: t0.Add(time.Duration(i) * 24 * time.Hour), Actor: "cli", Action: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Borra solo lo anterior al corte (el borde se conserva).
+	n, err := s.PurgeAudit(t0.Add(2 * 24 * time.Hour))
+	if err != nil {
+		t.Fatalf("PurgeAudit: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("borrados = %d, quiero 2", n)
+	}
+	if evs, _ := s.ListAudit(AuditFilter{}); len(evs) != 3 {
+		t.Errorf("restantes = %d, quiero 3", len(evs))
+	}
+	// Segunda pasada sin nada nuevo: 0.
+	if n, err := s.PurgeAudit(t0.Add(2 * 24 * time.Hour)); err != nil || n != 0 {
+		t.Errorf("segunda purga = %d, %v; quiero 0, nil", n, err)
+	}
+	// El detalle (JSON) y las columnas quedaron intactos en lo que sobrevive.
+	evs, err := s.ListAudit(AuditFilter{Actor: "cli"})
+	if err != nil || len(evs) != 3 || evs[0].Detail != "{}" || evs[0].Action != "x" {
+		t.Errorf("sobrevivientes = %+v, %v", evs, err)
+	}
+}
+
 func TestAuditValidation(t *testing.T) {
 	s := openTemp(t)
 	defer s.Close()

@@ -45,6 +45,7 @@ button.danger{background:transparent;color:#b3261e;border:1px solid #d3a29f}
 .rowform label{margin:0;font-size:.8rem;font-weight:400;color:#5b6470}
 .err{color:#b3261e}
 .okmsg{color:#146c2e}
+.callout{border-left:4px solid #1a6dd6;background:#eef4fd;padding:.6rem .9rem;border-radius:.3rem;margin:1rem 0}
 .muted{color:#5b6470;font-size:.9rem}
 code{font-family:ui-monospace,monospace;font-size:.9rem;overflow-wrap:anywhere}
 .token{display:block;padding:.75rem;border:1px dashed #1a6dd6;border-radius:.375rem;
@@ -68,16 +69,18 @@ section{margin-bottom:1rem}
   .okmsg{color:#5dc26d}
   .err{color:#f08c84}
   .token{border-color:#7db1f5}
+  .callout{background:#1b2533;border-left-color:#7db1f5}
 }`
 
 type pageData struct {
-	Title   string
-	Error   string // pantalla de error genérica
-	Ok      string // mensaje de éxito (PRG, texto fijo)
-	Flash   string // mensaje de aviso/error no fatal (PRG, texto fijo)
-	BotUser string
-	Name    string
-	Admin   bool
+	Title    string
+	Error    string // pantalla de error genérica
+	Ok       string // mensaje de éxito (PRG, texto fijo)
+	Flash    string // mensaje de aviso/error no fatal (PRG, texto fijo)
+	BotUser  string
+	Name     string
+	Admin    bool
+	CanAudit bool // ve el enlace a /ui/audit (admin de instancia o de equipo)
 
 	// Pantalla de inicio: equipos visibles con pendientes y llaves.
 	Teams []teamCard
@@ -88,6 +91,9 @@ type pageData struct {
 	// Pantallas de preguntas (issue #24): el historial y el detalle.
 	Questions *questionsPage
 	Question  *questionPage
+
+	// Bitácora de auditoría (issue #25).
+	Audit *auditPage
 
 	// Respuesta de crear una llave (token una sola vez).
 	NewKey *newKeyPage
@@ -100,7 +106,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"login", "sent", "home", "error", "team", "key_created", "questions", "question"} {
+	for _, name := range []string{"login", "sent", "home", "error", "team", "key_created", "questions", "question", "audit"} {
 		body, err := templatesFS.ReadFile("templates/" + name + ".html")
 		if err != nil {
 			panic(err)

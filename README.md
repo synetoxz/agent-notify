@@ -129,6 +129,7 @@ Todo se configura en el `.env` del host. La lista completa está en [.env.exampl
 | `TELEGRAM_API_BASE` | no | `https://api.telegram.org` | Para tests con un mock |
 | `ATC_UI` | no | `on` | Backoffice web `/ui`: `off` lo desactiva (ver [docs/backoffice.md](docs/backoffice.md)) |
 | `ATC_PUBLIC_URL` | no | — | URL pública `https://…` (o `http://…`): pone `Secure` en las cookies y sirve para verificar el `Origin` en los POST de `/ui` |
+| `ATC_AUDIT_RETENTION_DAYS` | no | `180` | Días que se conserva la bitácora de auditoría; `0` no la purga (ver [docs/backoffice.md](docs/backoffice.md)) |
 
 **Compatibilidad con agent-notify:** las variables viejas `NOTIFY_API_TOKEN` y `NOTIFY_PORT` siguen valiendo en el servidor (con un warning de obsolescencia en el log); si están `ATC_API_TOKEN`/`ATC_PORT`, ganan. Los clientes bash (`tg-notify`, `tg-ask`) aceptan `ATC_URL`, `ATC_API_TOKEN` y `ATC_AGENT`, y si no están, usan las viejas `NOTIFY_URL`, `NOTIFY_API_TOKEN` y `NOTIFY_AGENT`; la config vive en `~/.config/atc/env` y si no existe se lee `~/.config/agent-notify/env`. En compose, pon `ATC_DATA_VOLUME=agent-notify_data` para conservar los datos de una instalación anterior (ver [docs/deploy.md](docs/deploy.md)).
 

@@ -1,6 +1,9 @@
 {{define "content"}}
 <h1>Entrar al backoffice</h1>
 <p class="hint">Escribe tu @usuario de Telegram o tu id numérico. Si tu cuenta tiene acceso, te mandamos un código por mensaje privado.</p>
+<p class="callout"><strong>¿Primera vez?</strong> El bot solo puede escribirte si tú le escribiste antes:
+{{if .BotUser}}abre <a href="https://t.me/{{.BotUser}}">@{{.BotUser}}</a>{{else}}abre el bot que manda los avisos al grupo{{end}}
+por privado y presiona <strong>Iniciar</strong> antes de pedir el código.</p>
 {{if .Error}}<p class="err">{{.Error}}</p>{{end}}
 <form method="post" action="/ui/login">
   <label for="user">Usuario de Telegram</label>

@@ -10,8 +10,10 @@
 package admin
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"atc/internal/identity"
@@ -43,10 +45,43 @@ const (
 type Service struct {
 	Store *store.Store
 	Now   func() time.Time
+	Log   *slog.Logger
 }
 
 func New(st *store.Store) *Service {
-	return &Service{Store: st, Now: time.Now}
+	return &Service{Store: st, Now: time.Now, Log: slog.Default()}
+}
+
+// actorOf arma el actor de la bitácora a partir de la identidad: web:<id> si
+// viene del backoffice web; key:<id> si es una llave de agente; y
+// "admin-token" para el token admin (API, CLI).
+func actorOf(id identity.Identity) string {
+	if id.IsWeb() {
+		return "web:" + fmt.Sprint(id.WebUserID)
+	}
+	if id.KeyID != "" {
+		return "key:" + id.KeyID
+	}
+	return "admin-token"
+}
+
+// audit registra una mutación exitosa en la bitácora. Si falla la escritura,
+// la operación YA se hizo y sigue: aquí solo se loguea el error. Disponibilidad
+// antes que auditoría estricta (ver docs/backoffice.md).
+func (s *Service) audit(id identity.Identity, teamID, action, target string, detail map[string]any) {
+	d := "{}"
+	if len(detail) > 0 {
+		if b, err := json.Marshal(detail); err == nil {
+			d = string(b)
+		} else {
+			d = "{}"
+		}
+	}
+	e := store.AuditEntry{At: s.now(), Actor: actorOf(id), TeamID: teamID,
+		Action: action, Target: target, Detail: d}
+	if err := s.Store.Audit(e); err != nil {
+		s.Log.Error("admin: no se pudo auditar", "action", action, "error", err.Error())
+	}
 }
 
 // can decide si la identidad puede hacer action sobre teamID.
@@ -142,6 +177,11 @@ func (s *Service) CreateTeam(id identity.Identity, slug, name, chatID string) (*
 	if err := s.Store.CreateTeam(t, s.now()); err != nil {
 		return nil, err
 	}
+	detail := map[string]any{"slug": t.Slug, "name": t.Name}
+	if chatID != "" {
+		detail["chat_set"] = true
+	}
+	s.audit(id, t.ID, "team.create", t.Slug, detail)
 	return t, nil
 }
 
@@ -170,6 +210,18 @@ func (s *Service) UpdateTeam(id identity.Identity, ref string, ch TeamChanges) (
 	if err := s.Store.UpdateTeam(t, s.now()); err != nil {
 		return nil, err
 	}
+	// El detalle nunca lleva el chat: si cambió, basta saber que cambió.
+	detail := map[string]any{}
+	if ch.Slug != nil {
+		detail["slug"] = t.Slug
+	}
+	if ch.Name != nil {
+		detail["name"] = t.Name
+	}
+	if ch.ChatID != nil {
+		detail["chat_changed"] = true
+	}
+	s.audit(id, t.ID, "team.update", t.Slug, detail)
 	return t, nil
 }
 
@@ -188,7 +240,11 @@ func (s *Service) DeleteTeam(id identity.Identity, ref string) error {
 	if t.Slug == DefaultSlug {
 		return ErrDefaultProtected
 	}
-	return s.Store.DeleteTeam(t.ID)
+	if err := s.Store.DeleteTeam(t.ID); err != nil {
+		return err
+	}
+	s.audit(id, t.ID, "team.delete", t.Slug, nil)
+	return nil
 }
 
 // ---------- miembros ----------
@@ -227,6 +283,11 @@ func (s *Service) AddMember(id identity.Identity, teamRef, name string, tgID *in
 	if err := s.Store.CreateMember(m, s.now()); err != nil {
 		return nil, err
 	}
+	detail := map[string]any{"name": m.Name, "role": m.Role}
+	if tgID != nil {
+		detail["telegram_linked"] = true
+	}
+	s.audit(id, t.ID, "member.add", m.ID, detail)
 	return m, nil
 }
 
@@ -266,6 +327,18 @@ func (s *Service) UpdateMember(id identity.Identity, memberID string, ch MemberC
 	if err := s.Store.UpdateMember(m, s.now()); err != nil {
 		return nil, err
 	}
+	// El detalle lleva los campos cambiados, no los valores de Telegram.
+	detail := map[string]any{}
+	if ch.Name != nil {
+		detail["name"] = m.Name
+	}
+	if ch.Role != nil {
+		detail["role"] = m.Role
+	}
+	if ch.TelegramUserID != nil {
+		detail["telegram_changed"] = true
+	}
+	s.audit(id, m.TeamID, "member.update", m.ID, detail)
 	return m, nil
 }
 
@@ -302,7 +375,11 @@ func (s *Service) RemoveMember(id identity.Identity, memberID string) error {
 			return ErrLastAdmin
 		}
 	}
-	return s.Store.DeleteMember(m.ID)
+	if err := s.Store.DeleteMember(m.ID); err != nil {
+		return err
+	}
+	s.audit(id, m.TeamID, "member.remove", m.ID, map[string]any{"name": m.Name, "role": m.Role})
+	return nil
 }
 
 // ---------- proyectos ----------
@@ -339,6 +416,7 @@ func (s *Service) AddProject(id identity.Identity, teamRef, name, topic string) 
 	if err := s.Store.CreateProject(p, s.now()); err != nil {
 		return nil, err
 	}
+	s.audit(id, t.ID, "project.add", p.ID, map[string]any{"name": p.Name, "topic": p.Topic})
 	return p, nil
 }
 
@@ -360,6 +438,14 @@ func (s *Service) UpdateProject(id identity.Identity, projectID string, ch Proje
 	if err := s.Store.UpdateProject(p, s.now()); err != nil {
 		return nil, err
 	}
+	detail := map[string]any{}
+	if ch.Name != nil {
+		detail["name"] = p.Name
+	}
+	if ch.Topic != nil {
+		detail["topic"] = p.Topic
+	}
+	s.audit(id, p.TeamID, "project.update", p.ID, detail)
 	return p, nil
 }
 
@@ -372,7 +458,11 @@ func (s *Service) RemoveProject(id identity.Identity, projectID string) error {
 	if err := can(id, p.TeamID, ActProjectEdit); err != nil {
 		return err
 	}
-	return s.Store.DeleteProject(p.ID)
+	if err := s.Store.DeleteProject(p.ID); err != nil {
+		return err
+	}
+	s.audit(id, p.TeamID, "project.remove", p.ID, map[string]any{"name": p.Name})
+	return nil
 }
 
 // ---------- llaves de agente ----------
@@ -401,7 +491,13 @@ func (s *Service) CreateKey(id identity.Identity, teamRef, name string, scopes [
 	if err := can(id, t.ID, ActKeyEdit); err != nil {
 		return nil, "", err
 	}
-	return s.Store.CreateAgentKey(t.ID, name, scopes, s.now())
+	k, raw, err := s.Store.CreateAgentKey(t.ID, name, scopes, s.now())
+	if err != nil {
+		return nil, "", err
+	}
+	// El detalle nunca lleva el token ni el hash de la llave.
+	s.audit(id, t.ID, "key.create", k.ID, map[string]any{"name": k.Name, "scopes": k.Scopes})
+	return k, raw, nil
 }
 
 // RevokeKey revoca una llave. Requiere rol admin del equipo de la llave.
@@ -413,5 +509,9 @@ func (s *Service) RevokeKey(id identity.Identity, keyID string) error {
 	if err := can(id, k.TeamID, ActKeyEdit); err != nil {
 		return err
 	}
-	return s.Store.RevokeAgentKey(k.ID, s.now())
+	if err := s.Store.RevokeAgentKey(k.ID, s.now()); err != nil {
+		return err
+	}
+	s.audit(id, k.TeamID, "key.revoke", k.ID, map[string]any{"name": k.Name})
+	return nil
 }

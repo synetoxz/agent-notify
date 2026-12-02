@@ -1,0 +1,42 @@
+{{define "content"}}
+<h1>Bitácora</h1>
+<p><a href="/ui/">← Equipos</a></p>
+<p class="muted">Quién hizo qué, sobre qué y cuándo. Nunca incluye tokens, códigos ni cuerpos de mensajes.</p>
+
+<form method="get" action="/ui/audit" class="rowform">
+  <label for="f-team">Equipo</label>
+  <select id="f-team" name="team">
+    <option value="">Todos</option>
+    {{range .Audit.TeamOpts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <label for="f-actor">Actor</label>
+  <input id="f-actor" name="actor" value="{{.Audit.Actor}}">
+  <label for="f-action">Acción</label>
+  <input id="f-action" name="action" value="{{.Audit.Action}}">
+  <label for="f-since">Desde (YYYY-MM-DD)</label>
+  <input id="f-since" name="since" value="{{.Audit.Since}}" pattern="\d{4}-\d{2}-\d{2}}">
+  <label for="f-limit">Límite</label>
+  <input id="f-limit" name="limit" value="{{.Audit.Limit}}" pattern="\d*" size="4">
+  <button type="submit" class="sec">Filtrar</button>
+</form>
+
+{{if .Audit.Audits}}
+<table>
+  <tr><th>Fecha</th><th>Actor</th><th>Equipo</th><th>Acción</th><th>Objeto</th><th>Detalle</th></tr>
+  {{range .Audit.Audits}}
+  <tr>
+    <td>{{.AtTxt}}</td>
+    <td><code>{{.Actor}}</code></td>
+    <td>{{.Team}}</td>
+    <td><code>{{.Action}}</code></td>
+    <td><code>{{.Target}}</code></td>
+    <td><code>{{.Detail}}</code></td>
+  </tr>
+  {{end}}
+</table>
+{{else if .Audit.NoTeamMsg}}
+<p class="muted">No hay eventos de tus equipos todavía.</p>
+{{else}}
+<p class="muted">No hay eventos que coincidan.</p>
+{{end}}
+{{end}}

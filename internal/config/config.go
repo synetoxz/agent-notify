@@ -38,6 +38,10 @@ type Config struct {
 
 	UI        bool   // backoffice web /ui (default on; ATC_UI=off lo desactiva)
 	PublicURL string // ATC_PUBLIC_URL: https://… ; se usa para Secure de cookies y CSRF
+
+	// AuditRetentionDays: días que se conserva la bitácora de auditoría
+	// (default 180; 0 = no purgar).
+	AuditRetentionDays int
 }
 
 // Load lee el entorno. No valida campos obligatorios: eso depende del subcomando.
@@ -111,6 +115,16 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("%s inválido: %q", name, p)
 		}
 		c.Port = n
+	}
+
+	// Retención de la bitácora de auditoría: 180 días por default; 0 no purga.
+	c.AuditRetentionDays = 180
+	if v := strings.TrimSpace(os.Getenv("ATC_AUDIT_RETENTION_DAYS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return c, fmt.Errorf("ATC_AUDIT_RETENTION_DAYS debe ser un entero >= 0 (es %q)", v)
+		}
+		c.AuditRetentionDays = n
 	}
 	return c, nil
 }

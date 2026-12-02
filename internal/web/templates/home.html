@@ -4,6 +4,8 @@
 {{if .Ok}}<p class="okmsg">{{.Ok}}</p>{{end}}
 {{if .Flash}}<p class="err">{{.Flash}}</p>{{end}}
 
+{{if .CanAudit}}<p><a href="/ui/audit">Bitácora de auditoría</a></p>{{end}}
+
 {{if .Teams}}
 <section>
   {{range .Teams}}

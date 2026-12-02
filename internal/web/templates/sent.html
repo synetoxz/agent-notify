@@ -7,7 +7,8 @@
   <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required autofocus>
   <button type="submit">Entrar</button>
 </form>
-<p class="hint">El código vence en 5 minutos. Si no te llega,
+<p class="callout"><strong>¿No te llegó?</strong> Casi siempre es porque nunca le escribiste al bot:
 {{if .BotUser}}abre <a href="https://t.me/{{.BotUser}}">@{{.BotUser}}</a>{{else}}abre el bot que manda los avisos al grupo{{end}}
-en Telegram y presiona Iniciar.</p>
+por privado, presiona <strong>Iniciar</strong>, espera un minuto y <a href="/ui/login">pide otro código</a>.
+El código vence en 5 minutos.</p>
 {{end}}

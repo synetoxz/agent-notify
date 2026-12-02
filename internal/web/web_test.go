@@ -778,3 +778,17 @@ func TestLoginIgnoresForgedNonce(t *testing.T) {
 		t.Errorf("nonce = %q, quiero uno nuevo de 43 caracteres", j["atc_login"])
 	}
 }
+
+// La pantalla de login y la de "revisa tu Telegram" muestran siempre cómo
+// abrir el bot: sin eso el código no puede llegar y no hay otra pista.
+func TestLoginMuestraComoAbrirElBot(t *testing.T) {
+	e := newEnv(t)
+	rr := e.do(t, http.MethodGet, "/ui/login", jar{}, nil, nil)
+	if !strings.Contains(rr.Body.String(), "Iniciar") {
+		t.Errorf("login sin la pista de Iniciar: %s", rr.Body.String())
+	}
+	rr = e.do(t, http.MethodPost, "/ui/login", jar{}, url.Values{"user": {"999"}}, nil)
+	if !strings.Contains(rr.Body.String(), "¿No te llegó?") || !strings.Contains(rr.Body.String(), "Iniciar") {
+		t.Errorf("pantalla de código sin la pista: %s", rr.Body.String())
+	}
+}

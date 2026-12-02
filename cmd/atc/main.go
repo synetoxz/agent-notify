@@ -4,6 +4,7 @@
 //	atc whoami [s]   pide al servicio en marcha escuchar s seg. y lista chats/usuarios vistos
 //	atc healthcheck  GET /healthz local; exit 0/1 (HEALTHCHECK de Docker)
 //	atc team|member|project|key …   administra equipos, miembros, proyectos y llaves (ver 'atc team help')
+//	atc audit [--team t] [--actor a] [--action x] [--limit n]   consulta la bitácora de auditoría
 package main
 
 import (
@@ -52,11 +53,11 @@ func main() {
 		err = healthcheck(cfg)
 	case "version":
 		fmt.Println(version)
-	case "team", "member", "project", "key":
+	case "team", "member", "project", "key", "audit":
 		runAdmin(cfg, cmd, os.Args[2:])
 		return
 	default:
-		err = fmt.Errorf("subcomando desconocido %q (serve | whoami | healthcheck | team | member | project | key | version)", cmd)
+		err = fmt.Errorf("subcomando desconocido %q (serve | whoami | healthcheck | team | member | project | key | audit | version)", cmd)
 	}
 	if err != nil {
 		fatal(log, err)
@@ -131,7 +132,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 
 	go poller.Run(ctx)
 	go asks.RunExpirer(ctx, 15*time.Second)
-	go purgeLoop(ctx, st, webSvc, log)
+	go purgeLoop(ctx, st, webSvc, cfg.AuditRetentionDays, log)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -156,9 +157,26 @@ func serve(cfg config.Config, log *slog.Logger) error {
 
 // purgeLoop borra cada hora lo vencido (códigos de login, sesiones web
 // cerradas hace más de 30 días) y el estado interno de los límites por IP.
-func purgeLoop(ctx context.Context, st *store.Store, webSvc *web.Service, log *slog.Logger) {
+// La bitácora de auditoría se purga una vez al día con la retención dada
+// (0 días = no purgar): al arrancar y luego cada 24 horas.
+func purgeLoop(ctx context.Context, st *store.Store, webSvc *web.Service, auditDays int, log *slog.Logger) {
+	purgeAudit := func() {
+		if auditDays <= 0 {
+			return
+		}
+		n, err := st.PurgeAudit(time.Now().AddDate(0, 0, -auditDays))
+		if err != nil {
+			log.Error("purge", "audit_error", err.Error())
+			return
+		}
+		if n > 0 {
+			log.Info("purge", "audit", n, "retention_days", auditDays)
+		}
+	}
+	purgeAudit() // el arranque limpia lo acumulado mientras estuvo apagado
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
+	day := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -174,6 +192,11 @@ func purgeLoop(ctx context.Context, st *store.Store, webSvc *web.Service, log *s
 			}
 			if codes > 0 || sessions > 0 {
 				log.Info("purge", "codes", codes, "sessions", sessions)
+			}
+			day++
+			if day >= 24 {
+				day = 0
+				purgeAudit()
 			}
 		}
 	}

@@ -9,8 +9,11 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"atc/internal/admin"
@@ -21,6 +24,7 @@ import (
 // adminRoutes registra las rutas /v1/admin. Solo se llama si hay Store.
 func (s *Server) adminRoutes(mux *http.ServeMux) {
 	s.Admin = admin.New(s.Store)
+	s.Admin.Log = s.Log
 	admin := func(h http.HandlerFunc) http.Handler { return s.auth(s.adminOnly(h)) }
 	mux.Handle("GET /v1/admin/teams", admin(s.teamsList))
 	mux.Handle("POST /v1/admin/teams", admin(s.teamCreate))
@@ -38,6 +42,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/admin/teams/{team}/keys", admin(s.keysList))
 	mux.Handle("POST /v1/admin/teams/{team}/keys", admin(s.keyCreate))
 	mux.Handle("DELETE /v1/admin/keys/{id}", admin(s.keyDelete))
+	mux.Handle("GET /v1/admin/audit", admin(s.auditList))
 }
 
 // ---------- vistas JSON ----------
@@ -352,4 +357,66 @@ func (s *Server) keyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noContent(w)
+}
+
+// ---------- bitácora de auditoría ----------
+
+// parseSince acepta RFC3339 o la fecha YYYY-MM-DD (medianoche UTC).
+func parseSince(v string) (time.Time, error) {
+	if v == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse("2006-01-02", v); err == nil {
+		return t.UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("since debe ser RFC3339 o YYYY-MM-DD (es %q)", v)
+}
+
+// auditList (GET /v1/admin/audit): la bitácora con filtros por equipo (id o
+// slug), actor, acción, fecha desde y límite. Solo el token admin.
+func (s *Server) auditList(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.AuditFilter{
+		Actor:  strings.TrimSpace(q.Get("actor")),
+		Action: strings.TrimSpace(q.Get("action")),
+	}
+	if ref := strings.TrimSpace(q.Get("team")); ref != "" {
+		t, err := s.Admin.Team(adminID(r), ref)
+		if err != nil {
+			adminErr(w, s.Log, err)
+			return
+		}
+		f.TeamID = t.ID
+	}
+	since, err := parseSince(q.Get("since"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	f.Since = since
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
+		f.Limit = n
+	}
+	entries, err := s.Store.ListAudit(f)
+	if err != nil {
+		adminErr(w, s.Log, err)
+		return
+	}
+	type entryView struct {
+		ID     int64     `json:"id"`
+		At     time.Time `json:"at"`
+		Actor  string    `json:"actor"`
+		TeamID string    `json:"team_id"`
+		Action string    `json:"action"`
+		Target string    `json:"target"`
+		Detail string    `json:"detail"`
+	}
+	out := make([]entryView, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, entryView{e.ID, e.At, e.Actor, e.TeamID, e.Action, e.Target, e.Detail})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"audit": out})
 }

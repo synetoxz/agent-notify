@@ -167,6 +167,7 @@ Rutas solo para el token admin (`ATC_API_TOKEN`); una llave de agente recibe `40
 | `GET /v1/admin/teams/{team}/keys` | | `200 {"keys":[…]}` (id, name, prefix, scopes, created_at, last_used_at, revoked_at) |
 | `POST /v1/admin/teams/{team}/keys` | `{"name","scopes":["notify","ask"]}` | `201 {"key":{…},"token":"asn_…"}` (única vez que se ve el token) |
 | `DELETE /v1/admin/keys/{id}` | | `204` (revoca; idempotente) |
+| `GET /v1/admin/audit` | query `team`, `actor`, `action`, `since` (RFC3339 o `YYYY-MM-DD`), `limit` (máx. 1000) | `200 {"audit":[{id, at, actor, team_id, action, target, detail}…]}` (del más nuevo al más viejo; detail nunca lleva secretos) |
 
 Los roles válidos de un miembro son `admin`, `aprobador` y `observador`. Los comandos equivalentes de la CLI están en [admin.md](admin.md).
 
