@@ -33,18 +33,20 @@ var flashOK = map[string]string{
 	"project_updated": "Proyecto actualizado.",
 	"project_removed": "Proyecto eliminado.",
 	"key_revoked":     "Llave revocada.",
+	"answer_sent":     "Respuesta registrada.",
 }
 
 var flashErr = map[string]string{
-	"invalid":   "Datos inválidos. Revisa los campos.",
-	"conflict":  "Ya existe un registro con ese valor.",
-	"notfound":  "No se encontró el registro (quizá ya no existe).",
-	"forbidden": "No tienes permiso para hacerlo.",
-	"default":   "El equipo default no se puede borrar ni renombrar (recibe lo que envía el token admin); cambia su nombre visible o su chat.",
-	"lastadmin": "El equipo necesita al menos un miembro con rol admin; agrega otro admin antes de quitar o degradar a este.",
-	"telegram":  "No se reconoció la cuenta de Telegram: escribe un @usuario que el bot haya visto o un id numérico.",
-	"scopes":    "La llave necesita al menos un permiso (notify o ask).",
-	"internal":  "Ocurrió un error interno. Inténtalo de nuevo.",
+	"invalid":     "Datos inválidos. Revisa los campos.",
+	"conflict":    "Ya existe un registro con ese valor.",
+	"notfound":    "No se encontró el registro (quizá ya no existe).",
+	"forbidden":   "No tienes permiso para hacerlo.",
+	"default":     "El equipo default no se puede borrar ni renombrar (recibe lo que envía el token admin); cambia su nombre visible o su chat.",
+	"lastadmin":   "El equipo necesita al menos un miembro con rol admin; agrega otro admin antes de quitar o degradar a este.",
+	"telegram":    "No se reconoció la cuenta de Telegram: escribe un @usuario que el bot haya visto o un id numérico.",
+	"scopes":      "La llave necesita al menos un permiso (notify o ask).",
+	"not_pending": "La pregunta ya no está pendiente: gana la primera respuesta. Abre la pregunta para ver quién ganó.",
+	"internal":    "Ocurrió un error interno. Inténtalo de nuevo.",
 }
 
 // flashOf traduce los query params ok/err a textos fijos.

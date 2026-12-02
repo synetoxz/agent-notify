@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS questions (
   answer_text      TEXT,
   answered_by_id   INTEGER,
   answered_by_name TEXT,
+  answered_via     TEXT NOT NULL DEFAULT '',
   answered_at      INTEGER,
   acked_at         INTEGER,
   created_at       INTEGER NOT NULL,
@@ -157,6 +158,12 @@ func Open(path, legacyJSON string) (*Store, error) {
 	}
 	s := &Store{db: db}
 	if err := s.addColumn("questions", "team_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Issue #24: origen de la respuesta ("telegram" o "web"); vacío en las
+	// respuestas de versiones anteriores.
+	if err := s.addColumn("questions", "answered_via", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -391,6 +398,7 @@ type Question struct {
 	AnswerText  string
 	AnsweredBy  int64
 	AnsweredByN string
+	AnswerVia   string // "telegram" o "web"; "" = versiones anteriores
 	AnsweredAt  time.Time
 	AckedAt     time.Time
 	CreatedAt   time.Time
@@ -400,7 +408,8 @@ type Question struct {
 
 const qCols = `id, chat_id, thread_id, message_id, prompt_msg_id, html, question, options, allow_text,
 	agent, project, host, topic, status, answer_option, coalesce(answer_text,''), coalesce(answered_by_id,0),
-	coalesce(answered_by_name,''), coalesce(answered_at,0), coalesce(acked_at,0), created_at, expires_at, team_id`
+	coalesce(answered_by_name,''), answered_via, coalesce(answered_at,0), coalesce(acked_at,0),
+	created_at, expires_at, team_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -412,7 +421,7 @@ func scanQ(r scanner) (*Question, error) {
 	var answeredAt, ackedAt, created, expires int64
 	err := r.Scan(&q.ID, &q.ChatID, &q.ThreadID, &q.MessageID, &q.PromptMsgID, &q.HTML, &q.Question, &opts, &allow,
 		&q.Agent, &q.Project, &q.Host, &q.Topic, &q.Status, &ansIdx, &q.AnswerText, &q.AnsweredBy,
-		&q.AnsweredByN, &answeredAt, &ackedAt, &created, &expires, &q.TeamID)
+		&q.AnsweredByN, &q.AnswerVia, &answeredAt, &ackedAt, &created, &expires, &q.TeamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -470,16 +479,19 @@ func (s *Store) QuestionByMessage(chatID string, msgID int) (*Question, error) {
 		ORDER BY created_at DESC LIMIT 1`, chatID, msgID, msgID))
 }
 
-// Answer registra la respuesta solo si la pregunta sigue pendiente.
-// Regresa false si alguien más respondió antes (o expiró/cancelada).
-func (s *Store) Answer(id string, optIndex *int, text string, byID int64, byName string, at time.Time) (bool, error) {
+// Answer registra la respuesta solo si la pregunta sigue pendiente (la
+// transición es atómica: la gana la primera respuesta, de Telegram o de la
+// web). via distingue el origen ("telegram" o "web"). Regresa false si
+// alguien más respondió antes, si se canceló o si ya venció aunque el barrido
+// de expiración (cada 15 s) todavía no la marque.
+func (s *Store) Answer(id string, optIndex *int, text string, byID int64, byName, via string, at time.Time) (bool, error) {
 	var idx any
 	if optIndex != nil {
 		idx = *optIndex
 	}
 	res, err := s.db.Exec(`UPDATE questions SET status = 'answered', answer_option = ?, answer_text = ?,
-		answered_by_id = ?, answered_by_name = ?, answered_at = ?
-		WHERE id = ? AND status = 'pending'`, idx, text, byID, byName, at.Unix(), id)
+		answered_by_id = ?, answered_by_name = ?, answered_via = ?, answered_at = ?
+		WHERE id = ? AND status = 'pending' AND expires_at > ?`, idx, text, byID, byName, via, at.Unix(), id, at.Unix())
 	if err != nil {
 		return false, err
 	}
@@ -526,8 +538,10 @@ type Filter struct {
 	Unacked bool   // solo resueltas sin ack (answered/expired/cancelled)
 	Agent   string
 	Project string
-	TeamID  string // "" = todos los equipos
+	TeamID  string   // "" = todos los equipos
+	Teams   []string // alternativa a TeamID: varios equipos (backoffice web)
 	Limit   int
+	Offset  int // paginación por offset (backoffice web)
 }
 
 func (s *Store) ListQuestions(f Filter) ([]*Question, error) {
@@ -551,11 +565,24 @@ func (s *Store) ListQuestions(f Filter) ([]*Question, error) {
 	if f.TeamID != "" {
 		where += ` AND team_id = ?`
 		args = append(args, f.TeamID)
+	} else if len(f.Teams) > 0 {
+		where += ` AND team_id IN (`
+		for i, t := range f.Teams {
+			if i > 0 {
+				where += `,`
+			}
+			where += `?`
+			args = append(args, t)
+		}
+		where += `)`
 	}
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
 	where += ` ORDER BY created_at DESC LIMIT ` + strconv.Itoa(f.Limit)
+	if f.Offset > 0 {
+		where += ` OFFSET ` + strconv.Itoa(f.Offset)
+	}
 	return s.list(where, args...)
 }
 

@@ -1,0 +1,37 @@
+{{define "content"}}
+<h1>Pregunta</h1>
+<p><a href="/ui/questions">← Preguntas</a></p>
+{{if .Ok}}<p class="okmsg">{{.Ok}}</p>{{end}}
+{{if .Flash}}<p class="err">{{.Flash}}</p>{{end}}
+
+<div class="card">
+  <p>{{.Question.Row.Question}}</p>
+  <p class="muted">Equipo: {{.Question.Row.Team}}{{if .Question.Row.Project}} · Proyecto: {{.Question.Row.Project}}{{end}}{{if .Question.Row.Agent}} · Agente: {{.Question.Row.Agent}}{{end}}<br>
+  Creada: {{.Question.CreatedTxt}} · Expira: {{.Question.ExpiresTxt}}</p>
+  <p>Estado: <span class="badge">{{.Question.Row.StatusLabel}}</span></p>
+  {{if .Question.Row.AnswerBy}}
+  <p><b>Respuesta:</b> {{.Question.Row.Answer}}<br>
+  <span class="muted">{{.Question.Row.AnswerBy}}{{if .Question.Row.AnsweredTxt}} · {{.Question.Row.AnsweredTxt}}{{end}}{{if .Question.Row.AnsweredVia}} · vía {{.Question.Row.AnsweredVia}}{{end}}</span></p>
+  {{end}}
+</div>
+
+{{if .Question.Pending}}
+  {{if .Question.CanAnswer}}
+  <section>
+    <h2>Responder</h2>
+    <form method="post" action="/ui/questions/{{.Question.Row.ID}}/answer">
+      {{range .Question.Options}}
+      <fieldset><label><input type="radio" name="option" value="{{.Idx}}"> {{.Text}}</label></fieldset>
+      {{end}}
+      {{if .Question.AllowText}}
+      <label for="a-text">Respuesta libre</label>
+      <textarea id="a-text" name="text" rows="3" maxlength="4096"></textarea>
+      {{end}}
+      <button type="submit">Enviar respuesta</button>
+    </form>
+  </section>
+  {{else}}
+  <p class="muted">Puedes ver esta pregunta, pero no responderla.</p>
+  {{end}}
+{{end}}
+{{end}}

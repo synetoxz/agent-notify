@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"atc/internal/admin"
+	"atc/internal/ask"
 	"atc/internal/identity"
 	"atc/internal/notify"
 	"atc/internal/store"
@@ -54,6 +55,7 @@ type Deps struct {
 	Sender    Sender         // nil: los códigos no se pueden mandar (el login queda inutilizable)
 	Bot       BotInfo        // nil: la ayuda no menciona al @usuario del bot
 	Admins    map[int64]bool // admins de instancia (TELEGRAM_ALLOWED_USER_IDS)
+	Ask       *ask.Service   // nil (tests): las preguntas se ven pero no se pueden responder desde la web
 	PublicURL string         // ATC_PUBLIC_URL (scheme+host) para CSRF y Secure de cookies
 	Now       func() time.Time
 	Log       *slog.Logger
@@ -112,6 +114,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	post := func(h http.HandlerFunc) http.Handler { return s.secure(s.csrf(s.uiAuth(http.HandlerFunc(h)))) }
 	get := func(h http.HandlerFunc) http.Handler { return s.secure(s.uiAuth(http.HandlerFunc(h))) }
 	mux.Handle("GET /ui/teams/{team}", get(s.teamScreen))
+	mux.Handle("GET /ui/questions", get(s.questionsScreen))
+	mux.Handle("GET /ui/questions/{id}", get(s.questionScreen))
+	mux.Handle("POST /ui/questions/{id}/answer", post(s.questionAnswerUI))
 	mux.Handle("POST /ui/teams", post(s.teamCreateUI))
 	mux.Handle("POST /ui/teams/{team}/settings", post(s.teamSettingsUI))
 	mux.Handle("POST /ui/teams/{team}/delete", post(s.teamDeleteUI))

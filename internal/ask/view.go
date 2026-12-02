@@ -17,6 +17,9 @@ type Answer struct {
 	Text        string    `json:"text,omitempty"`
 	By          Person    `json:"by"`
 	At          time.Time `json:"at"`
+	// AnsweredVia: "telegram" o "web". Vacío en respuestas de versiones
+	// anteriores (campo opcional, no rompe consumidores existentes).
+	AnsweredVia string `json:"answered_via,omitempty"`
 }
 
 // View es la representación pública de una pregunta (HTTP y MCP).
@@ -45,7 +48,7 @@ func ToView(q *store.Question) View {
 		v.Options = []string{}
 	}
 	if q.Status == store.StatusAnswered {
-		a := &Answer{OptionIndex: q.AnswerIndex, Text: q.AnswerText,
+		a := &Answer{OptionIndex: q.AnswerIndex, Text: q.AnswerText, AnsweredVia: q.AnswerVia,
 			By: Person{ID: q.AnsweredBy, Name: q.AnsweredByN}, At: q.AnsweredAt}
 		if q.AnswerIndex != nil && *q.AnswerIndex < len(q.Options) {
 			a.Option = q.Options[*q.AnswerIndex]

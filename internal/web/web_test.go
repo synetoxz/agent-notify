@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"atc/internal/ask"
 	"atc/internal/httpapi"
 	"atc/internal/notify"
 	"atc/internal/store"
@@ -34,6 +35,7 @@ type env struct {
 	logs *bytes.Buffer
 	nowT time.Time
 	team *store.Team
+	asks *ask.Service // el servicio de preguntas que usa el backoffice (issue #24)
 }
 
 type option func(*web.Deps)
@@ -49,10 +51,12 @@ func newEnv(t *testing.T, opts ...option) *env {
 	tg := telegram.New(e.fake.URL, telegramtest.Token, quiet(t),
 		telegram.WithSleep(func(context.Context, time.Duration) error { return nil }))
 	svc := notify.NewService(tg, e.st, "-1001234567890", quiet(t))
+	e.asks = ask.New(tg, svc, e.st, ask.Config{Allowed: map[int64]bool{1: true}}, quiet(t))
 	e.logs = &bytes.Buffer{}
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	d := web.Deps{Store: e.st, Sender: svc, Bot: tg,
 		Admins: map[int64]bool{1: true},
+		Ask:    e.asks,
 		Now:    func() time.Time { return e.nowT },
 		Log:    log}
 	for _, o := range opts {

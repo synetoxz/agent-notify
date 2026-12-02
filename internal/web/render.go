@@ -34,7 +34,7 @@ th{color:#5b6470;font-weight:600;font-size:.85rem}
 form{margin:.5rem 0}
 fieldset{border:0;padding:0;margin:.5rem 0}
 fieldset label{display:inline-block;font-weight:400;margin:0 .75rem 0 0}
-input,select{font-size:1rem;padding:.4rem;border:1px solid #c6cdd6;border-radius:.375rem;
+input,select,textarea{font-size:1rem;padding:.4rem;border:1px solid #c6cdd6;border-radius:.375rem;
   color:inherit;background:inherit;max-width:100%}
 label{font-weight:600;display:block;margin:.5rem 0 .15rem;font-size:.9rem}
 button{font-size:.95rem;padding:.4rem .8rem;cursor:pointer;background:#1a6dd6;color:#fff;
@@ -62,7 +62,7 @@ section{margin-bottom:1rem}
   .badge{background:#232a35;color:#c4ccd8;border-color:#3a4351}
   th,td{border-color:#2c333e}
   th,.muted,.rowform label{color:#98a1ae}
-  input,select{border-color:#3a4351}
+  input,select,textarea{border-color:#3a4351}
   button.sec,button.danger{border-color:#3a4351}
   .card{border-color:#2c333e}
   .okmsg{color:#5dc26d}
@@ -85,6 +85,10 @@ type pageData struct {
 	// Pantalla de un equipo.
 	Team *teamPage
 
+	// Pantallas de preguntas (issue #24): el historial y el detalle.
+	Questions *questionsPage
+	Question  *questionPage
+
 	// Respuesta de crear una llave (token una sola vez).
 	NewKey *newKeyPage
 }
@@ -96,7 +100,7 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"login", "sent", "home", "error", "team", "key_created"} {
+	for _, name := range []string{"login", "sent", "home", "error", "team", "key_created", "questions", "question"} {
 		body, err := templatesFS.ReadFile("templates/" + name + ".html")
 		if err != nil {
 			panic(err)

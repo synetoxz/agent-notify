@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"atc/internal/identity"
 	"atc/internal/notify"
 	"atc/internal/store"
 	"atc/internal/telegram"
@@ -24,8 +25,13 @@ const (
 	MaxOptions     = 10
 	MaxOptionLen   = 60
 	MaxQuestionLen = 3000
+	MaxAnswerLen   = 4096 // el mismo límite del texto de un mensaje de Telegram
 	MaxWait        = 50 * time.Second
 	textButtonData = "t"
+
+	// Orígenes de una respuesta (answered_via).
+	ViaTelegram = "telegram"
+	ViaWeb      = "web"
 )
 
 var ErrInvalid = errors.New("pregunta inválida")
@@ -292,6 +298,32 @@ func (s *Service) canAnswer(q *store.Question, userID int64) bool {
 	return s.approvers(q.TeamID)[userID]
 }
 
+// memberOf indica si el usuario es miembro del equipo (cualquier rol). Para
+// AnswerWeb: quien ni siquiera es miembro recibe ErrNotFound (no delata que
+// la pregunta existe), igual que en las lecturas.
+func (s *Service) memberOf(team string, userID int64) bool {
+	ms, err := s.st.MembershipsFor(userID)
+	if err != nil {
+		s.log.Error("ask: membresías del usuario", "team", team, "user_id", userID, "error", err.Error())
+		return false
+	}
+	for _, m := range ms {
+		if m.TeamID == team {
+			return true
+		}
+	}
+	return false
+}
+
+// CanAnswer indica si el usuario puede responder las preguntas del equipo
+// (misma regla que Telegram: admins y aprobadores del equipo con cuenta de
+// Telegram, o TELEGRAM_ALLOWED_USER_IDS para preguntas sin equipo). El
+// backoffice web la usa para saber si muestra el formulario; la autoridad
+// final sigue siendo AnswerWeb.
+func (s *Service) CanAnswer(team string, userID int64) bool {
+	return s.approvers(team)[userID]
+}
+
 // scoped lee la pregunta y la oculta (ErrNotFound) si es de otro equipo.
 // team "" = sin restricción (administrador).
 func (s *Service) scoped(team, id string) (*store.Question, error) {
@@ -485,7 +517,7 @@ func (s *Service) handleCallback(ctx context.Context, c *telegram.CallbackQuery)
 		_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "Opción inválida.", false)
 		return
 	}
-	s.answer(ctx, q, &idx, "", c.From)
+	s.answer(ctx, q, &idx, "", c.From, ViaTelegram)
 	_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "Registrado: "+q.Options[idx], false)
 }
 
@@ -501,21 +533,97 @@ func (s *Service) handleReply(ctx context.Context, m *telegram.Message) {
 		s.log.Warn("respuesta no autorizada", "id", q.ID, "team", q.TeamID, "user_id", m.From.ID, "user", m.From.DisplayName())
 		return
 	}
-	s.answer(ctx, q, nil, strings.TrimSpace(m.Text), *m.From)
+	s.answer(ctx, q, nil, strings.TrimSpace(m.Text), *m.From, ViaTelegram)
 }
 
-func (s *Service) answer(ctx context.Context, q *store.Question, idx *int, text string, by telegram.User) {
-	ok, err := s.st.Answer(q.ID, idx, text, by.ID, by.DisplayName(), s.now())
+// answer registra la respuesta si la pregunta sigue pendiente (la primera
+// gana, sea de Telegram o de la web) y, si la ganó, edita el mensaje, despierta
+// a los waiters y audita. Regresa true solo para el ganador.
+func (s *Service) answer(ctx context.Context, q *store.Question, idx *int, text string, by telegram.User, via string) bool {
+	ok, err := s.st.Answer(q.ID, idx, text, by.ID, by.DisplayName(), via, s.now())
 	if err != nil || !ok {
-		return
+		return false
 	}
 	q, err = s.st.GetQuestion(q.ID)
 	if err != nil {
-		return
+		return false
 	}
-	s.log.Info("answered", "id", q.ID, "agent", q.Agent, "project", q.Project, "by", by.ID, "kind", kind(idx))
+	s.auditAnswer(q, via, by.ID)
+	s.log.Info("answered", "id", q.ID, "agent", q.Agent, "project", q.Project, "by", by.ID,
+		"kind", kind(idx), "via", via)
 	s.finalize(ctx, q)
 	s.broadcast(q.ID)
+	return true
+}
+
+// auditAnswer escribe question.answer en la bitácora. El detalle nunca lleva
+// el texto de la respuesta: solo el origen.
+func (s *Service) auditAnswer(q *store.Question, via string, byID int64) {
+	if err := s.st.Audit(store.AuditEntry{At: s.now(), Actor: via + ":" + strconv.FormatInt(byID, 10),
+		TeamID: q.TeamID, Action: "question.answer", Target: q.ID,
+		Detail: `{"via":` + strconv.Quote(via) + `}`}); err != nil {
+		s.log.Error("ask: no se pudo auditar", "action", "question.answer", "id", q.ID, "error", err.Error())
+	}
+}
+
+// AnswerWeb registra una respuesta desde el backoffice web (issue #24) con la
+// misma regla de autorización y el mismo camino que Telegram: si gana, el
+// mensaje de Telegram se edita igual y los waiters se despiertan con la
+// respuesta. Es idempotente ante doble clic y carreras: si la pregunta ya se
+// respondió (o expiró/canceló), gana la primera respuesta y aquí regresa la
+// pregunta con su estado real y store.ErrConflict.
+//
+// Errores: store.ErrNotFound (no existe o es de otro equipo),
+// identity.ErrForbidden (no puede responder), ErrInvalid (idx fuera de rango,
+// texto en pregunta que no lo admite, vacío o demasiado largo) y
+// store.ErrConflict (ya no está pendiente).
+func (s *Service) AnswerWeb(ctx context.Context, team, id string, tgUserID int64, name string, idx *int, text string) (*store.Question, error) {
+	q, err := s.scoped(team, id)
+	if err != nil {
+		return nil, err
+	}
+	// Un no miembro del equipo recibe ErrNotFound (no delata que la pregunta
+	// existe), salvo el admin de instancia (Allowed), que ve todo y recibe
+	// ErrForbidden si canAnswer no lo deja responder.
+	if q.TeamID != "" && !s.memberOf(q.TeamID, tgUserID) && !s.cfg.Allowed[tgUserID] {
+		return nil, store.ErrNotFound
+	}
+	if !s.canAnswer(q, tgUserID) {
+		return q, fmt.Errorf("%w: no puedes responder preguntas de este equipo", identity.ErrForbidden)
+	}
+	if idx != nil && (*idx < 0 || *idx >= len(q.Options)) {
+		return q, fmt.Errorf("%w: opción fuera de rango", ErrInvalid)
+	}
+	text = strings.TrimSpace(text)
+	switch {
+	case idx == nil && text == "":
+		return q, fmt.Errorf("%w: la respuesta está vacía", ErrInvalid)
+	case idx != nil && text != "":
+		text = "" // la opción manda
+	case text != "":
+		if !q.AllowText {
+			return q, fmt.Errorf("%w: esta pregunta no acepta texto libre", ErrInvalid)
+		}
+		if utf8.RuneCountInString(text) > MaxAnswerLen {
+			return q, fmt.Errorf("%w: la respuesta excede %d caracteres", ErrInvalid, MaxAnswerLen)
+		}
+	}
+	if q.Status != store.StatusPending {
+		return q, fmt.Errorf("%w: la pregunta ya no está pendiente (%s)", store.ErrConflict, statusES(q.Status))
+	}
+	by := telegram.User{ID: tgUserID, FirstName: name}
+	if s.answer(ctx, q, idx, text, by, ViaWeb) {
+		fresh, err := s.st.GetQuestion(q.ID)
+		if err != nil {
+			return q, nil
+		}
+		return fresh, nil
+	}
+	// Perdió la carrera: regresa la pregunta tal como quedó (quién ganó).
+	if fresh, err := s.st.GetQuestion(q.ID); err == nil {
+		return fresh, fmt.Errorf("%w: alguien respondió primero", store.ErrConflict)
+	}
+	return q, fmt.Errorf("%w: alguien respondió primero", store.ErrConflict)
 }
 
 func kind(idx *int) string {

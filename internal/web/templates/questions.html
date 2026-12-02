@@ -1,0 +1,49 @@
+{{define "content"}}
+<h1>Preguntas</h1>
+<p><a href="/ui/">← Equipos</a></p>
+{{if .Ok}}<p class="okmsg">{{.Ok}}</p>{{end}}
+{{if .Flash}}<p class="err">{{.Flash}}</p>{{end}}
+
+<form method="get" action="/ui/questions" class="rowform">
+  <label for="f-team">Equipo</label>
+  <select id="f-team" name="team">
+    <option value="">Todos</option>
+    {{range .Questions.TeamOpts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <label for="f-status">Estado</label>
+  <select id="f-status" name="status">
+    <option value="">Todos</option>
+    <option value="pending"{{if eq .Questions.Status "pending"}} selected{{end}}>pendiente</option>
+    <option value="answered"{{if eq .Questions.Status "answered"}} selected{{end}}>respondida</option>
+    <option value="expired"{{if eq .Questions.Status "expired"}} selected{{end}}>expirada</option>
+    <option value="cancelled"{{if eq .Questions.Status "cancelled"}} selected{{end}}>cancelada</option>
+  </select>
+  <label for="f-agent">Agente</label>
+  <input id="f-agent" name="agent" value="{{.Questions.Agent}}">
+  <label for="f-project">Proyecto</label>
+  <input id="f-project" name="project" value="{{.Questions.Project}}">
+  <button type="submit" class="sec">Filtrar</button>
+</form>
+
+{{if .Questions.Questions}}
+<table>
+  <tr><th>Pregunta</th><th>Equipo</th><th>Proyecto</th><th>Agente</th><th>Estado</th><th>Respuesta</th></tr>
+  {{range .Questions.Questions}}
+  <tr>
+    <td><a href="/ui/questions/{{.ID}}">{{.Question}}</a>{{if .Options}}<br><span class="muted">{{.Options}}</span>{{end}}</td>
+    <td>{{.Team}}</td>
+    <td>{{.Project}}</td>
+    <td>{{.Agent}}</td>
+    <td><span class="badge">{{.StatusLabel}}</span></td>
+    <td>{{if .AnswerBy}}{{.Answer}}<br><span class="muted">{{.AnswerBy}}{{if .AnsweredTxt}} · {{.AnsweredTxt}}{{end}}{{if .AnsweredVia}} · vía {{.AnsweredVia}}{{end}}</span>{{else}}—{{end}}</td>
+  </tr>
+  {{end}}
+</table>
+<p>
+{{if .Questions.PrevURL}}<a href="{{.Questions.PrevURL}}">← Anteriores</a>{{end}}
+{{if .Questions.NextURL}}<a href="{{.Questions.NextURL}}">Siguientes →</a>{{end}}
+</p>
+{{else}}
+<p class="muted">No hay preguntas que coincidan.</p>
+{{end}}
+{{end}}

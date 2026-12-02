@@ -227,13 +227,7 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 		return
 	}
-	name := ""
-	if n, err := s.Store.SeenUserName(id.WebUserID); err == nil {
-		name = n
-	}
-	if name == "" {
-		name = "usuario " + strconv.FormatInt(id.WebUserID, 10)
-	}
+	name := s.webUserName(id.WebUserID)
 	ts, err := s.admin.ListTeams(id)
 	if err != nil {
 		s.Log.Error("web: no se pudo listar los equipos", "err", err)

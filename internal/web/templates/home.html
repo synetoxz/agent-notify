@@ -10,7 +10,7 @@
   <div class="card">
     <h2><a href="/ui/teams/{{.Slug}}">{{.Name}}</a> <span class="badge">{{.Role}}</span></h2>
     <p class="muted">
-      Preguntas pendientes: {{.Pending}} ·
+      <a href="/ui/questions?team={{.Slug}}&status=pending">Preguntas pendientes: {{.Pending}}</a> ·
       Llaves activas: {{.ActiveKeys}} ·
       Último uso de llave: {{.LastUsedTxt}}
     </p>

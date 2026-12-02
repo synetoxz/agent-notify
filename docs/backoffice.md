@@ -137,3 +137,13 @@ acceso puede entrar.
 ## Por qué la respuesta no revela quién es miembro
 
 Pedir un código responde siempre la misma pantalla, y el código se manda en segundo plano: si la respuesta esperara a Telegram, tardaría más para las cuentas reales y el tiempo delataría quién es miembro.
+
+## Preguntas
+
+- `/ui/questions`: historial de los equipos donde eres miembro (el admin de instancia ve todo), con filtros por equipo, estado, proyecto y agente, de 50 en 50.
+- `/ui/questions/{id}`: detalle con quién respondió, cuándo y desde dónde (`telegram` o `web`). Si la pregunta sigue pendiente y puedes responderla, aparecen sus opciones y, si admite texto libre, un campo.
+- **Quién responde:** la misma regla que en Telegram: admins y aprobadores del equipo con cuenta de Telegram vinculada. Ser admin de instancia no basta: tienes que ser aprobador o admin del equipo. Un observador ve, pero no responde.
+- Responder desde la web edita el mensaje de Telegram igual que un botón y despierta al agente que espera la respuesta.
+- **Una sola respuesta gana**, sea de la web o de Telegram. Si llegas tarde, la página muestra quién respondió primero.
+- Una pregunta vencida no se puede responder, aunque el barrido de expiración todavía no la haya marcado.
+- Cada respuesta queda en la auditoría (`question.answer`, con el origen) sin el texto de la respuesta.
