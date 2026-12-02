@@ -89,6 +89,18 @@ CREATE TABLE IF NOT EXISTS projects (
   updated_at INTEGER NOT NULL,
   UNIQUE(team_id, name)
 );
+CREATE TABLE IF NOT EXISTS agent_keys (
+  id           TEXT PRIMARY KEY,
+  team_id      TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  prefix       TEXT NOT NULL,
+  hash         BLOB NOT NULL UNIQUE,
+  scopes       TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS agent_keys_team ON agent_keys(team_id);
 `
 
 // Open abre (o crea) la base. Si existe legacyJSON (el topics.json de la v1) y
