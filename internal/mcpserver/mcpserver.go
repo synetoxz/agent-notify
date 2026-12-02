@@ -120,12 +120,12 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 				}
 				q, err := asks.Ask(ctx, id.Source("mcp"), ask.Request{Question: in.Question, Options: in.Options,
 					AllowText: in.AllowText, Title: in.Title, Agent: in.Agent, Project: in.Project,
-					Topic: in.Topic, TTLSeconds: in.TTLSeconds})
+					Topic: in.Topic, TTLSeconds: in.TTLSeconds, TeamID: id.TeamID})
 				if err != nil {
 					return nil, ask.View{}, err
 				}
 				if in.WaitSeconds > 0 {
-					if q, err = asks.Get(ctx, q.ID, time.Duration(in.WaitSeconds)*time.Second); err != nil {
+					if q, err = asks.Get(ctx, id.TeamID, q.ID, time.Duration(in.WaitSeconds)*time.Second); err != nil {
 						return nil, ask.View{}, err
 					}
 				}
@@ -136,14 +136,15 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 			"Si sigue \"pending\", espera hasta wait_seconds (default 50) a que el usuario responda. " +
 			"Status: pending | answered | expired | cancelled. Tras actuar sobre la respuesta, llama ack_answer."},
 			func(ctx context.Context, req *mcp.CallToolRequest, in GetInput) (*mcp.CallToolResult, ask.View, error) {
-				if _, err := require(req, identity.ScopeAsk); err != nil {
+				id, err := require(req, identity.ScopeAsk)
+				if err != nil {
 					return nil, ask.View{}, err
 				}
 				wait := in.WaitSeconds
 				if wait == 0 {
 					wait = 50
 				}
-				q, err := asks.Get(ctx, in.ID, time.Duration(wait)*time.Second)
+				q, err := asks.Get(ctx, id.TeamID, in.ID, time.Duration(wait)*time.Second)
 				if err != nil {
 					return nil, ask.View{}, err
 				}
@@ -154,10 +155,11 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 			"(o la expiración) de una pregunta. Llámala después de actuar según la respuesta; las que no tienen ack " +
 			"aparecen en list_unacked."},
 			func(ctx context.Context, req *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
-				if _, err := require(req, identity.ScopeAsk); err != nil {
+				id, err := require(req, identity.ScopeAsk)
+				if err != nil {
 					return nil, ask.View{}, err
 				}
-				q, err := asks.Ack(in.ID)
+				q, err := asks.Ack(id.TeamID, in.ID)
 				if err != nil {
 					return nil, ask.View{}, err
 				}
@@ -167,10 +169,11 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 		mcp.AddTool(server, &mcp.Tool{Name: "cancel_question", Description: "Retira una pregunta pendiente " +
 			"que ya no necesitas (el mensaje en Telegram queda marcado como cancelado)."},
 			func(ctx context.Context, req *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, ask.View, error) {
-				if _, err := require(req, identity.ScopeAsk); err != nil {
+				id, err := require(req, identity.ScopeAsk)
+				if err != nil {
 					return nil, ask.View{}, err
 				}
-				q, err := asks.Cancel(ctx, in.ID)
+				q, err := asks.Cancel(ctx, id.TeamID, in.ID)
 				if err != nil {
 					return nil, ask.View{}, err
 				}
@@ -181,10 +184,11 @@ func New(svc *notify.Service, asks *ask.Service, version string, log *slog.Logge
 			"(respondidas, expiradas o canceladas) cuya respuesta aún no tiene ack. Úsala al retomar trabajo " +
 			"para no perder decisiones del usuario."},
 			func(ctx context.Context, req *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, ListOutput, error) {
-				if _, err := require(req, identity.ScopeAsk); err != nil {
+				id, err := require(req, identity.ScopeAsk)
+				if err != nil {
 					return nil, ListOutput{}, err
 				}
-				qs, err := asks.List(storeFilter(in))
+				qs, err := asks.List(storeFilter(id.TeamID, in))
 				if err != nil {
 					return nil, ListOutput{}, err
 				}
@@ -229,6 +233,6 @@ func require(req *mcp.CallToolRequest, scope string) (identity.Identity, error) 
 	return id, id.Require(scope)
 }
 
-func storeFilter(in ListInput) store.Filter {
-	return store.Filter{Unacked: true, Agent: in.Agent, Project: in.Project}
+func storeFilter(team string, in ListInput) store.Filter {
+	return store.Filter{TeamID: team, Unacked: true, Agent: in.Agent, Project: in.Project}
 }

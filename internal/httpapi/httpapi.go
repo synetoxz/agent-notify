@@ -126,6 +126,13 @@ func (s *Server) guard(check func(identity.Identity) error, next http.HandlerFun
 	})
 }
 
+// team es el equipo al que se limita la petición: el de la llave, o "" (todos)
+// para el administrador.
+func team(r *http.Request) string {
+	id, _ := identity.From(r.Context())
+	return id.TeamID
+}
+
 // source es la etiqueta de origen para los logs de los servicios.
 func source(r *http.Request) string {
 	id, _ := identity.From(r.Context())
@@ -188,6 +195,7 @@ func (s *Server) createQuestion(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	req.TeamID = team(r)
 	q, err := s.Ask.Ask(r.Context(), source(r), req)
 	if err != nil {
 		s.askErr(w, err)
@@ -207,7 +215,7 @@ func (s *Server) getQuestion(w http.ResponseWriter, r *http.Request) {
 		}
 		wait = n
 	}
-	q, err := s.Ask.Get(r.Context(), r.PathValue("id"), time.Duration(wait)*time.Second)
+	q, err := s.Ask.Get(r.Context(), team(r), r.PathValue("id"), time.Duration(wait)*time.Second)
 	if err != nil {
 		s.askErr(w, err)
 		return
@@ -220,7 +228,7 @@ func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	unacked := q.Get("unacked") == "1" || q.Get("unacked") == "true"
-	qs, err := s.Ask.List(store.Filter{Status: q.Get("status"), Unacked: unacked,
+	qs, err := s.Ask.List(store.Filter{TeamID: team(r), Status: q.Get("status"), Unacked: unacked,
 		Agent: q.Get("agent"), Project: q.Get("project"), Limit: limit})
 	if err != nil {
 		s.askErr(w, err)
@@ -234,7 +242,7 @@ func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ackQuestion(w http.ResponseWriter, r *http.Request) {
-	q, err := s.Ask.Ack(r.PathValue("id"))
+	q, err := s.Ask.Ack(team(r), r.PathValue("id"))
 	if err != nil {
 		s.askErr(w, err)
 		return
@@ -243,7 +251,7 @@ func (s *Server) ackQuestion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancelQuestion(w http.ResponseWriter, r *http.Request) {
-	q, err := s.Ask.Cancel(r.Context(), r.PathValue("id"))
+	q, err := s.Ask.Cancel(r.Context(), team(r), r.PathValue("id"))
 	if err != nil {
 		s.askErr(w, err)
 		return

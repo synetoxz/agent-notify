@@ -8,6 +8,7 @@
 //     y lo agrega después de `whoami`). Los ids del entorno que no son miembros
 //     se agregan como aprobadores. Nunca borra miembros ni cambia roles ni un
 //     chat ya configurado: eso se administra desde la CLI o el backoffice.
+//   - Las preguntas sin equipo (de versiones anteriores) se asignan a `default`.
 //   - Si hay equipos pero ninguno es `default`, no toca nada.
 package store
 
@@ -25,6 +26,7 @@ type BootstrapResult struct {
 	Created      bool // se creó el equipo default
 	ChatSet      bool // se le puso el chat del entorno a un default sin chat
 	AddedMembers int  // aprobadores agregados desde el entorno
+	Adopted      int  // preguntas sin equipo (versiones anteriores) asignadas a default
 }
 
 // BootstrapDefault crea o completa el equipo default. Todo va en una
@@ -72,6 +74,15 @@ func (s *Store) BootstrapDefault(chatID string, approvers map[int64]bool, now ti
 			return res, err
 		}
 		res.ChatSet = true
+	}
+
+	// Las preguntas de versiones anteriores (sin equipo) pasan a default.
+	r, err := tx.Exec(`UPDATE questions SET team_id = ? WHERE team_id = ''`, teamID)
+	if err != nil {
+		return res, err
+	}
+	if n, _ := r.RowsAffected(); n > 0 {
+		res.Adopted = int(n)
 	}
 
 	// Orden ascendente para que el resultado sea determinista.

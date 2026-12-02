@@ -44,6 +44,10 @@ func newKey(t *testing.T, st *store.Store, scopes ...string) (*store.AgentKey, s
 	if err := st.CreateTeam(tm, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	approver := int64(42)
+	if err := st.CreateMember(&store.Member{TeamID: tm.ID, Name: "Ana", TelegramUserID: &approver, Role: store.RoleAprobador}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	k, raw, err := st.CreateAgentKey(tm.ID, "bot", scopes, time.Now())
 	if err != nil {
 		t.Fatal(err)

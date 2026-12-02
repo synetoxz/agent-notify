@@ -117,6 +117,10 @@ func Open(path, legacyJSON string) (*Store, error) {
 		return nil, fmt.Errorf("schema: %w", err)
 	}
 	s := &Store{db: db}
+	if err := s.addColumn("questions", "team_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if legacyJSON != "" {
 		if err := s.migrateJSON(legacyJSON); err != nil {
 			db.Close()
@@ -292,11 +296,12 @@ type Question struct {
 	AckedAt     time.Time
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
+	TeamID      string // equipo dueño; "" = sin equipo (versiones anteriores)
 }
 
 const qCols = `id, chat_id, thread_id, message_id, prompt_msg_id, html, question, options, allow_text,
 	agent, project, host, topic, status, answer_option, coalesce(answer_text,''), coalesce(answered_by_id,0),
-	coalesce(answered_by_name,''), coalesce(answered_at,0), coalesce(acked_at,0), created_at, expires_at`
+	coalesce(answered_by_name,''), coalesce(answered_at,0), coalesce(acked_at,0), created_at, expires_at, team_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -308,7 +313,7 @@ func scanQ(r scanner) (*Question, error) {
 	var answeredAt, ackedAt, created, expires int64
 	err := r.Scan(&q.ID, &q.ChatID, &q.ThreadID, &q.MessageID, &q.PromptMsgID, &q.HTML, &q.Question, &opts, &allow,
 		&q.Agent, &q.Project, &q.Host, &q.Topic, &q.Status, &ansIdx, &q.AnswerText, &q.AnsweredBy,
-		&q.AnsweredByN, &answeredAt, &ackedAt, &created, &expires)
+		&q.AnsweredByN, &answeredAt, &ackedAt, &created, &expires, &q.TeamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -335,10 +340,10 @@ func scanQ(r scanner) (*Question, error) {
 func (s *Store) InsertQuestion(q *Question) error {
 	opts, _ := json.Marshal(q.Options)
 	_, err := s.db.Exec(`INSERT INTO questions(id, chat_id, thread_id, message_id, prompt_msg_id, html, question,
-		options, allow_text, agent, project, host, topic, status, created_at, expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		options, allow_text, agent, project, host, topic, status, created_at, expires_at, team_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.ID, q.ChatID, q.ThreadID, q.MessageID, q.PromptMsgID, q.HTML, q.Question, string(opts), boolInt(q.AllowText),
-		q.Agent, q.Project, q.Host, q.Topic, q.Status, q.CreatedAt.Unix(), q.ExpiresAt.Unix())
+		q.Agent, q.Project, q.Host, q.Topic, q.Status, q.CreatedAt.Unix(), q.ExpiresAt.Unix(), q.TeamID)
 	return err
 }
 
@@ -422,6 +427,7 @@ type Filter struct {
 	Unacked bool   // solo resueltas sin ack (answered/expired/cancelled)
 	Agent   string
 	Project string
+	TeamID  string // "" = todos los equipos
 	Limit   int
 }
 
@@ -442,6 +448,10 @@ func (s *Store) ListQuestions(f Filter) ([]*Question, error) {
 	if f.Project != "" {
 		where += ` AND project = ?`
 		args = append(args, f.Project)
+	}
+	if f.TeamID != "" {
+		where += ` AND team_id = ?`
+		args = append(args, f.TeamID)
 	}
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
@@ -472,4 +482,31 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// addColumn agrega una columna si no existe (migración aditiva e idempotente;
+// SQLite no tiene ADD COLUMN IF NOT EXISTS).
+func (s *Store) addColumn(table, column, def string) error {
+	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if _, err := s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def); err != nil {
+		return fmt.Errorf("migración %s.%s: %w", table, column, err)
+	}
+	return nil
 }

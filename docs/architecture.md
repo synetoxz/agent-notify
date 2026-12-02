@@ -73,9 +73,9 @@ El handler MCP corre en modo stateless: cada POST es independiente. Si el conten
 
 Las preguntas, el offset y los temas tienen que sobrevivir a un reinicio. `modernc.org/sqlite` permite compilar con `CGO_ENABLED=0`, así que la imagen sigue siendo estática y distroless. Se usa una sola conexión con WAL, lo que evita `SQLITE_BUSY`.
 
-### Allowlist
+### Quién puede responder
 
-Una respuesta guía acciones de un agente, así que **solo los ids de `TELEGRAM_ALLOWED_USER_IDS` pueden responder**. Un clic de otra persona recibe una alerta de "No estás autorizado" y se registra en el log.
+Una respuesta guía acciones de un agente, así que **solo los aprobadores del equipo de la pregunta** (miembros con rol `admin` o `aprobador` y cuenta de Telegram vinculada) pueden responder. Un clic de otra persona recibe una alerta de "No estás autorizado" y se registra en el log. Al arrancar, el equipo `default` se completa con `TELEGRAM_ALLOWED_USER_IDS` (ver `internal/store/bootstrap.go`). Las preguntas sin equipo usan esa variable directamente.
 
 ### Redacción del token
 

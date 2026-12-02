@@ -136,7 +136,7 @@ func TestClickAnswersAndEdits(t *testing.T) {
 
 	e.asks.HandleUpdate(ctx, click(q, me, "q:"+q.ID+":1"))
 
-	got, _ := e.asks.Get(ctx, q.ID, 0)
+	got, _ := e.asks.Get(ctx, "", q.ID, 0)
 	v := ask.ToView(got)
 	if v.Status != "answered" || v.Answer == nil || v.Answer.Option != "No" || *v.Answer.OptionIndex != 1 ||
 		v.Answer.By.ID != me || v.Acked {
@@ -159,7 +159,7 @@ func TestClickAnswersAndEdits(t *testing.T) {
 
 	// Segundo clic: ya cerrada, no cambia la respuesta.
 	e.asks.HandleUpdate(ctx, click(q, me, "q:"+q.ID+":0"))
-	got, _ = e.asks.Get(ctx, q.ID, 0)
+	got, _ = e.asks.Get(ctx, "", q.ID, 0)
 	if *got.AnswerIndex != 1 || len(e.f.Calls("editMessageText")) != 1 {
 		t.Fatal("una pregunta respondida no debe cambiar")
 	}
@@ -173,7 +173,7 @@ func TestStrangerCannotAnswer(t *testing.T) {
 	e.asks.HandleUpdate(ctx, click(q, stranger, "q:"+q.ID+":0"))
 	e.asks.HandleUpdate(ctx, reply(q.MessageID, stranger, "yo decido"))
 
-	got, _ := e.asks.Get(ctx, q.ID, 0)
+	got, _ := e.asks.Get(ctx, "", q.ID, 0)
 	if got.Status != store.StatusPending {
 		t.Fatalf("status=%s", got.Status)
 	}
@@ -206,7 +206,7 @@ func TestFreeTextViaButtonAndReply(t *testing.T) {
 	}
 
 	e.asks.HandleUpdate(ctx, reply(stored.PromptMsgID, me, "  release/2.1  "))
-	got, _ := e.asks.Get(ctx, q.ID, 0)
+	got, _ := e.asks.Get(ctx, "", q.ID, 0)
 	v := ask.ToView(got)
 	if v.Status != "answered" || v.Answer.Text != "release/2.1" || v.Answer.OptionIndex != nil {
 		t.Fatalf("answer=%+v", v.Answer)
@@ -226,7 +226,7 @@ func TestTextOnlyQuestionUsesForceReply(t *testing.T) {
 	}
 	// Reply directo al mensaje de la pregunta.
 	e.asks.HandleUpdate(ctx, reply(q.MessageID, me, "v2.1"))
-	got, _ := e.asks.Get(ctx, q.ID, 0)
+	got, _ := e.asks.Get(ctx, "", q.ID, 0)
 	if got.Status != store.StatusAnswered || got.AnswerText != "v2.1" {
 		t.Fatalf("%+v", got)
 	}
@@ -237,7 +237,7 @@ func TestRepliesIgnoredWhenTextNotAllowed(t *testing.T) {
 	ctx := context.Background()
 	q, _ := e.asks.Ask(ctx, "test", ask.Request{Question: "¿?", Options: []string{"Sí", "No"}})
 	e.asks.HandleUpdate(ctx, reply(q.MessageID, me, "quizá"))
-	if got, _ := e.asks.Get(ctx, q.ID, 0); got.Status != store.StatusPending {
+	if got, _ := e.asks.Get(ctx, "", q.ID, 0); got.Status != store.StatusPending {
 		t.Fatal("no debía aceptar texto")
 	}
 }
@@ -252,7 +252,7 @@ func TestGetWaitsUntilAnswered(t *testing.T) {
 		e.asks.HandleUpdate(ctx, click(q, me, "q:"+q.ID+":0"))
 	}()
 	start := time.Now()
-	got, err := e.asks.Get(ctx, q.ID, 5*time.Second)
+	got, err := e.asks.Get(ctx, "", q.ID, 5*time.Second)
 	if err != nil || got.Status != store.StatusAnswered {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
@@ -266,7 +266,7 @@ func TestGetWaitTimesOutPending(t *testing.T) {
 	ctx := context.Background()
 	q, _ := e.asks.Ask(ctx, "test", ask.Request{Question: "¿?", Options: []string{"Sí"}})
 	start := time.Now()
-	got, _ := e.asks.Get(ctx, q.ID, 200*time.Millisecond)
+	got, _ := e.asks.Get(ctx, "", q.ID, 200*time.Millisecond)
 	if got.Status != store.StatusPending || time.Since(start) < 200*time.Millisecond {
 		t.Fatalf("status=%s el=%s", got.Status, time.Since(start))
 	}
@@ -277,7 +277,7 @@ func TestAckLifecycle(t *testing.T) {
 	ctx := context.Background()
 	q, _ := e.asks.Ask(ctx, "test", ask.Request{Question: "¿?", Options: []string{"Sí"}, Agent: "kiro"})
 
-	if _, err := e.asks.Ack(q.ID); !errors.Is(err, ask.ErrInvalid) {
+	if _, err := e.asks.Ack("", q.ID); !errors.Is(err, ask.ErrInvalid) {
 		t.Fatalf("ack de pendiente debe fallar: %v", err)
 	}
 	e.asks.HandleUpdate(ctx, click(q, me, "q:"+q.ID+":0"))
@@ -288,23 +288,23 @@ func TestAckLifecycle(t *testing.T) {
 	}
 	// Sin ack, la respuesta sigue entregándose igual en cada lectura.
 	for range 2 {
-		if got, _ := e.asks.Get(ctx, q.ID, 0); got.Status != store.StatusAnswered || !got.AckedAt.IsZero() {
+		if got, _ := e.asks.Get(ctx, "", q.ID, 0); got.Status != store.StatusAnswered || !got.AckedAt.IsZero() {
 			t.Fatal("debe seguir disponible sin ack")
 		}
 	}
-	got, err := e.asks.Ack(q.ID)
+	got, err := e.asks.Ack("", q.ID)
 	if err != nil || got.AckedAt.IsZero() {
 		t.Fatalf("ack: %+v %v", got, err)
 	}
 	first := got.AckedAt
-	got, _ = e.asks.Ack(q.ID) // idempotente
+	got, _ = e.asks.Ack("", q.ID) // idempotente
 	if !got.AckedAt.Equal(first) {
 		t.Fatal("ack debe ser idempotente")
 	}
 	if unacked, _ = e.asks.List(store.Filter{Unacked: true}); len(unacked) != 0 {
 		t.Fatalf("unacked tras ack=%v", unacked)
 	}
-	if _, err := e.asks.Ack("noexiste"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := e.asks.Ack("", "noexiste"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -319,12 +319,12 @@ func TestExpireAndCancel(t *testing.T) {
 	e.asks.SetNow(func() time.Time { return time.Now().Add(31 * time.Second) })
 	e.asks.ExpireDue(ctx)
 
-	g1, _ := e.asks.Get(ctx, q1.ID, 0)
-	g2, _ := e.asks.Get(ctx, q2.ID, 0)
+	g1, _ := e.asks.Get(ctx, "", q1.ID, 0)
+	g2, _ := e.asks.Get(ctx, "", q2.ID, 0)
 	if g1.Status != store.StatusExpired || g2.Status != store.StatusPending {
 		t.Fatalf("q1=%s q2=%s", g1.Status, g2.Status)
 	}
-	c, err := e.asks.Cancel(ctx, q2.ID)
+	c, err := e.asks.Cancel(ctx, "", q2.ID)
 	if err != nil || c.Status != store.StatusCancelled {
 		t.Fatalf("%+v %v", c, err)
 	}
@@ -335,7 +335,7 @@ func TestExpireAndCancel(t *testing.T) {
 	}
 	// Un clic tardío sobre una expirada no la revive.
 	e.asks.HandleUpdate(ctx, click(q1, me, "q:"+q1.ID+":0"))
-	if g, _ := e.asks.Get(ctx, q1.ID, 0); g.Status != store.StatusExpired {
+	if g, _ := e.asks.Get(ctx, "", q1.ID, 0); g.Status != store.StatusExpired {
 		t.Fatal("expirada no debe aceptar respuesta")
 	}
 }
@@ -348,7 +348,7 @@ func TestQuestionsSurviveRestart(t *testing.T) {
 
 	e2 := reopen(t, e.f, e.path)
 	e2.asks.HandleUpdate(ctx, click(q, me, "q:"+q.ID+":0"))
-	got, err := e2.asks.Get(ctx, q.ID, 0)
+	got, err := e2.asks.Get(ctx, "", q.ID, 0)
 	if err != nil || got.Status != store.StatusAnswered || got.Options[0] != "Sí" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -377,11 +377,18 @@ func TestPollerOnDemandAndOffset(t *testing.T) {
 		"message": map[string]any{"message_id": q.MessageID, "chat": map[string]any{"id": -1001}},
 	}})
 
-	got, _ := e.asks.Get(ctx, q.ID, 3*time.Second)
+	got, _ := e.asks.Get(ctx, "", q.ID, 3*time.Second)
 	if got.Status != store.StatusAnswered {
 		t.Fatalf("status=%s", got.Status)
 	}
-	off, _ := e.st.UpdateOffset()
+	// El offset se confirma justo después de que HandleUpdate termina; Get puede
+	// despertar un instante antes, así que se espera a que se confirme.
+	var off int
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if off, _ = e.st.UpdateOffset(); off == 2 {
+			break
+		}
+	}
 	if off != 2 {
 		t.Fatalf("offset=%d, want 2 (confirmado tras procesar)", off)
 	}

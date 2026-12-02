@@ -84,6 +84,10 @@ type Request struct {
 	Topic      string   `json:"topic,omitempty"`
 	TTLSeconds int      `json:"ttl_seconds,omitempty"`
 	Silent     bool     `json:"silent,omitempty"`
+
+	// TeamID lo fija el servidor a partir de la llave; nunca viene del cliente.
+	// "" = equipo default (o sin equipo si no existe).
+	TeamID string `json:"-"`
 }
 
 func (r *Request) normalize(def, max time.Duration) (time.Duration, bool, error) {
@@ -197,8 +201,12 @@ func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Que
 	if s.sender.ChatID() == "" {
 		return nil, notify.ErrNotConfigured
 	}
-	if len(s.cfg.Allowed) == 0 {
-		return nil, fmt.Errorf("%w: nadie puede responder; configura TELEGRAM_ALLOWED_USER_IDS", ErrInvalid)
+	team := r.TeamID
+	if team == "" {
+		team = s.defaultTeam()
+	}
+	if len(s.approvers(team)) == 0 {
+		return nil, fmt.Errorf("%w: nadie puede responder en este equipo; agrega aprobadores (o TELEGRAM_ALLOWED_USER_IDS)", ErrInvalid)
 	}
 	ttl, allowText, err := r.normalize(s.cfg.DefaultTTL, s.cfg.MaxTTL)
 	if err != nil {
@@ -208,7 +216,7 @@ func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Que
 	q := &store.Question{
 		ID: newID(), ChatID: s.sender.ChatID(), Question: r.Question, Options: r.Options, AllowText: allowText,
 		Agent: r.Agent, Project: r.Project, Host: r.Host, Topic: r.Topic, Status: store.StatusPending,
-		CreatedAt: now, ExpiresAt: now.Add(ttl),
+		CreatedAt: now, ExpiresAt: now.Add(ttl), TeamID: team,
 	}
 	// Se inserta antes de enviar: un clic muy rápido ya encuentra la pregunta.
 	if err := s.st.InsertQuestion(q); err != nil {
@@ -255,14 +263,57 @@ func (s *Service) Ask(ctx context.Context, source string, r Request) (*store.Que
 
 // Get regresa la pregunta; si sigue pendiente y wait > 0, espera hasta que se
 // resuelva o pase wait (máx. 50 s): el agente no tiene que preguntar a cada rato.
-func (s *Service) Get(ctx context.Context, id string, wait time.Duration) (*store.Question, error) {
+// defaultTeam regresa el id del equipo default, o "" si no existe.
+func (s *Service) defaultTeam() string {
+	t, err := s.st.GetTeamBySlug("default")
+	if err != nil {
+		return ""
+	}
+	return t.ID
+}
+
+// approvers regresa quién puede responder las preguntas del equipo. Sin
+// equipo (preguntas de versiones anteriores) se usa TELEGRAM_ALLOWED_USER_IDS.
+func (s *Service) approvers(team string) map[int64]bool {
+	if team == "" {
+		return s.cfg.Allowed
+	}
+	ids, err := s.st.ApproverIDs(team)
+	if err != nil {
+		s.log.Error("ask: aprobadores del equipo", "team", team, "error", err.Error())
+		return nil
+	}
+	return ids
+}
+
+// canAnswer indica si el usuario puede responder la pregunta.
+func (s *Service) canAnswer(q *store.Question, userID int64) bool {
+	return s.approvers(q.TeamID)[userID]
+}
+
+// scoped lee la pregunta y la oculta (ErrNotFound) si es de otro equipo.
+// team "" = sin restricción (administrador).
+func (s *Service) scoped(team, id string) (*store.Question, error) {
+	q, err := s.st.GetQuestion(id)
+	if err != nil {
+		return nil, err
+	}
+	if team != "" && q.TeamID != team {
+		return nil, store.ErrNotFound
+	}
+	return q, nil
+}
+
+// Get regresa la pregunta; si sigue pendiente espera hasta wait. team limita
+// la búsqueda a ese equipo ("" = cualquiera).
+func (s *Service) Get(ctx context.Context, team, id string, wait time.Duration) (*store.Question, error) {
 	wait = min(max(wait, 0), MaxWait)
 	var ch chan struct{}
 	if wait > 0 {
 		ch = s.subscribe(id)
 		defer s.unsubscribe(id, ch)
 	}
-	q, err := s.st.GetQuestion(id)
+	q, err := s.scoped(team, id)
 	if err != nil || q.Status != store.StatusPending || wait == 0 {
 		return q, err
 	}
@@ -277,8 +328,8 @@ func (s *Service) Get(ctx context.Context, id string, wait time.Duration) (*stor
 }
 
 // Ack marca la respuesta como consumida. Solo preguntas ya resueltas.
-func (s *Service) Ack(id string) (*store.Question, error) {
-	q, err := s.st.GetQuestion(id)
+func (s *Service) Ack(team, id string) (*store.Question, error) {
+	q, err := s.scoped(team, id)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +344,10 @@ func (s *Service) Ack(id string) (*store.Question, error) {
 }
 
 // Cancel retira una pregunta pendiente (el agente ya no necesita la respuesta).
-func (s *Service) Cancel(ctx context.Context, id string) (*store.Question, error) {
+func (s *Service) Cancel(ctx context.Context, team, id string) (*store.Question, error) {
+	if _, err := s.scoped(team, id); err != nil {
+		return nil, err
+	}
 	ok, err := s.st.Resolve(id, store.StatusCancelled)
 	if err != nil {
 		return nil, err
@@ -389,14 +443,14 @@ func (s *Service) handleCallback(ctx context.Context, c *telegram.CallbackQuery)
 		_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "", false)
 		return
 	}
-	if !s.cfg.Allowed[c.From.ID] {
-		s.log.Warn("respuesta no autorizada", "id", id, "user_id", c.From.ID, "user", c.From.DisplayName())
-		_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "No estás autorizado para responder esta pregunta.", true)
-		return
-	}
 	q, err := s.st.GetQuestion(id)
 	if err != nil {
 		_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "Pregunta desconocida.", false)
+		return
+	}
+	if !s.canAnswer(q, c.From.ID) {
+		s.log.Warn("respuesta no autorizada", "id", id, "team", q.TeamID, "user_id", c.From.ID, "user", c.From.DisplayName())
+		_ = s.tg.AnswerCallbackQuery(ctx, c.ID, "No estás autorizado para responder esta pregunta.", true)
 		return
 	}
 	if q.Status != store.StatusPending {
@@ -442,8 +496,8 @@ func (s *Service) handleReply(ctx context.Context, m *telegram.Message) {
 	if err != nil || q.Status != store.StatusPending || !q.AllowText {
 		return
 	}
-	if !s.cfg.Allowed[m.From.ID] {
-		s.log.Warn("respuesta no autorizada", "id", q.ID, "user_id", m.From.ID, "user", m.From.DisplayName())
+	if !s.canAnswer(q, m.From.ID) {
+		s.log.Warn("respuesta no autorizada", "id", q.ID, "team", q.TeamID, "user_id", m.From.ID, "user", m.From.DisplayName())
 		return
 	}
 	s.answer(ctx, q, nil, strings.TrimSpace(m.Text), *m.From)
