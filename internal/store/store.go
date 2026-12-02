@@ -107,6 +107,38 @@ CREATE TABLE IF NOT EXISTS chat_topics (
   thread_id INTEGER NOT NULL,
   PRIMARY KEY (chat_id, name)
 );
+CREATE TABLE IF NOT EXISTS login_codes (
+  id               TEXT PRIMARY KEY,
+  telegram_user_id INTEGER NOT NULL,
+  code_hash        BLOB NOT NULL,
+  browser_hash     BLOB NOT NULL,
+  attempts         INTEGER NOT NULL DEFAULT 0,
+  created_at       INTEGER NOT NULL,
+  expires_at       INTEGER NOT NULL,
+  used_at          INTEGER
+);
+CREATE INDEX IF NOT EXISTS login_codes_user ON login_codes(telegram_user_id, created_at);
+CREATE TABLE IF NOT EXISTS web_sessions (
+  id               TEXT PRIMARY KEY,
+  token_hash       BLOB NOT NULL UNIQUE,
+  telegram_user_id INTEGER NOT NULL,
+  created_at       INTEGER NOT NULL,
+  last_seen_at     INTEGER NOT NULL,
+  expires_at       INTEGER NOT NULL,
+  revoked_at       INTEGER,
+  user_agent       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS web_sessions_user ON web_sessions(telegram_user_id, expires_at);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id      INTEGER PRIMARY KEY,
+  at      INTEGER NOT NULL,
+  actor   TEXT NOT NULL,
+  team_id TEXT NOT NULL DEFAULT '',
+  action  TEXT NOT NULL,
+  target  TEXT NOT NULL DEFAULT '',
+  detail  TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS audit_log_when ON audit_log(at, id);
 `
 
 // Open abre (o crea) la base. Si existe legacyJSON (el topics.json de la v1) y

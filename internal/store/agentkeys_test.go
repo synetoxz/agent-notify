@@ -209,6 +209,9 @@ func TestAgentKeyPlaintextNotStored(t *testing.T) {
 		files, _ := os.ReadDir(dir)
 		for _, f := range files {
 			b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+			if errors.Is(err, os.ErrNotExist) {
+				continue // SQLite borró un archivo temporal entre ReadDir y ReadFile
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
