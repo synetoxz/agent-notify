@@ -70,6 +70,16 @@ CREATE TABLE IF NOT EXISTS teams (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS members (
+  id               TEXT PRIMARY KEY,
+  team_id          TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name             TEXT NOT NULL,
+  telegram_user_id INTEGER,
+  role             TEXT NOT NULL,
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  UNIQUE(team_id, telegram_user_id)
+);
 `
 
 // Open abre (o crea) la base. Si existe legacyJSON (el topics.json de la v1) y
