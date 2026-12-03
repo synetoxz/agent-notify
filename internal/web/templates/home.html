@@ -29,9 +29,24 @@
     <input id="t-slug" name="slug" pattern="[a-z0-9][a-z0-9-]{0,39}" required>
     <label for="t-name">Nombre visible</label>
     <input id="t-name" name="name" required>
-    <label for="t-chat">Chat de Telegram (id del grupo, opcional)</label>
+    <label for="t-chat-select">Grupo de Telegram del equipo (opcional; los ya asignados van marcados y no se pueden elegir)</label>
+    {{if .Chats}}
+    <select id="t-chat-select" name="chat_select">
+      <option value="">— elegir de los grupos que el bot ya vio —</option>
+      {{range .Chats}}
+      <option value="{{.ID}}">{{.Title}} ({{.Type}}{{if .Used}} · asignado a {{.UsedBy}}{{end}})</option>
+      {{end}}
+    </select>
+    {{end}}
+    <label for="t-chat">O escribe el chat_id a mano (si llenas ambos, gana este campo)</label>
     <input id="t-chat" name="chat_id">
     <button type="submit">Crear</button>
+  </form>
+  <form method="post" action="/ui/chats/listen">
+    <button type="submit" class="sec">Buscar grupos</button>
+    <p class="muted">Pone al bot a escuchar 30 s: crea el grupo, manda
+      {{if .BotUser}}<code>/start@{{.BotUser}}</code>{{else}}<code>/start@&lt;usuario de tu bot&gt;</code>{{end}}
+      en él y recarga la página para verlo en la lista.</p>
   </form>
 </section>
 {{end}}

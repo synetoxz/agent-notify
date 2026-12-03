@@ -110,7 +110,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	var webSvc *web.Service
 	if cfg.UI {
 		webSvc = web.New(web.Deps{Store: st, Sender: svc, Bot: tg, Admins: cfg.AllowedUserIDs,
-			Ask: asks, PublicURL: cfg.PublicURL, Log: log})
+			Ask: asks, Listener: poller, PublicURL: cfg.PublicURL, Log: log})
 	} else {
 		log.Info("ui", "enabled", false)
 	}

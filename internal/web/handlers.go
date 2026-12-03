@@ -264,10 +264,17 @@ func (s *Service) home(w http.ResponseWriter, r *http.Request) {
 		cards = append(cards, card)
 	}
 	slices.SortFunc(cards, func(a, b teamCard) int { return strings.Compare(a.Name, b.Name) })
+	// Issue #31: el admin de instancia elige el grupo del equipo nuevo entre
+	// los que el bot ya vio (con los asignados marcados).
+	var chats []chatOpt
+	if id.Admin {
+		chats = s.loadChats(id, "")
+	}
 	okMsg, flash := flashOf(r)
 	s.renderPage(w, http.StatusOK, "home", pageData{
-		Title: "Equipos", Name: name, Admin: id.Admin, CanAudit: canAudit,
-		Ok: okMsg, Flash: flash, Teams: cards,
+		Title: "Equipos", Name: name, BotUser: s.botUsername(r.Context()),
+		Admin: id.Admin, CanAudit: canAudit,
+		Ok: okMsg, Flash: flash, Teams: cards, Chats: chats,
 	})
 }
 

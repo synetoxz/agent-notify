@@ -140,9 +140,24 @@
 <form method="post" action="/ui/teams/{{.Team.Slug}}/settings">
   <label for="t-name">Nombre visible</label>
   <input id="t-name" name="name" value="{{.Team.Name}}" required>
-  <label for="t-chat">Chat de Telegram (id del grupo)</label>
+  {{if .Team.Chats}}
+  <label for="t-chat-select">Grupo de Telegram (los ya asignados a otro equipo van marcados)</label>
+  <select id="t-chat-select" name="chat_select">
+    <option value="">— elegir de los grupos que el bot ya vio —</option>
+    {{range .Team.Chats}}
+    <option value="{{.ID}}" {{if .Current}}selected{{end}}>{{.Title}} ({{.Type}}{{if .Used}} · asignado a {{.UsedBy}}{{end}})</option>
+    {{end}}
+  </select>
+  {{end}}
+  <label for="t-chat">O escribe el chat_id a mano (si llenas ambos, gana este campo)</label>
   <input id="t-chat" name="chat_id" value="{{.Team.ChatID}}">
   <button type="submit">Guardar</button>
+</form>
+<form method="post" action="/ui/chats/listen">
+  <button type="submit" class="sec">Buscar grupos</button>
+  <p class="muted">Pone al bot a escuchar 30 s: manda
+    {{if .BotUser}}<code>/start@{{.BotUser}}</code>{{else}}<code>/start@&lt;usuario de tu bot&gt;</code>{{end}}
+    en el grupo nuevo y recarga la página para verlo en la lista.</p>
 </form>
 {{if not .Team.IsDefault}}
 <form method="post" action="/ui/teams/{{.Team.Slug}}/delete">

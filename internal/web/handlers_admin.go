@@ -10,6 +10,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,11 +35,13 @@ var flashOK = map[string]string{
 	"project_removed": "Proyecto eliminado.",
 	"key_revoked":     "Llave revocada.",
 	"answer_sent":     "Respuesta registrada.",
+	"listening":       "Escuchando 30 s: manda /start@<usuario de tu bot> en el grupo y recarga la página.",
 }
 
 var flashErr = map[string]string{
 	"invalid":     "Datos inválidos. Revisa los campos.",
 	"conflict":    "Ya existe un registro con ese valor.",
+	"chatinuse":   "Ese chat de Telegram ya lo usa otro equipo. Elige otro grupo u otro chat_id.",
 	"notfound":    "No se encontró el registro (quizá ya no existe).",
 	"forbidden":   "No tienes permiso para hacerlo.",
 	"default":     "El equipo default no se puede borrar ni renombrar (recibe lo que envía el token admin); cambia su nombre visible o su chat.",
@@ -65,6 +68,8 @@ func errCode(err error) string {
 	switch {
 	case errors.Is(err, admin.ErrDefaultProtected):
 		return "default"
+	case errors.Is(err, admin.ErrChatInUse):
+		return "chatinuse"
 	case errors.Is(err, admin.ErrLastAdmin):
 		return "lastadmin"
 	case errors.Is(err, identity.ErrForbidden):
@@ -123,6 +128,73 @@ func fmtTime(t *time.Time) string {
 
 // ---------- pantallas ----------
 
+// listenSecs: cuánto escucha el botón "Buscar grupos" (issue #31), mismo
+// espíritu que atc whoami. La respuesta no espera esos 30 s.
+const listenSecs = 30 * time.Second
+
+// chatOpt es un grupo conocido (seen_chats de tipo group/supergroup) para el
+// select de chats de los formularios de equipo.
+type chatOpt struct {
+	ID          string
+	Title, Type string
+	SeenTxt     string
+	Used        bool
+	UsedBy      string // nombre del equipo que ya usa ese chat
+	Current     bool   // es el chat actual del equipo (pantalla de equipo)
+}
+
+// loadChats arma las opciones del select de grupos conocidos. Solo el admin
+// de instancia las ve (KnownChats lo exige); si el listado falla, la pantalla
+// sigue mostrándose con el campo manual del chat_id.
+func (s *Service) loadChats(id identity.Identity, current string) []chatOpt {
+	chats, used, err := s.admin.KnownChats(id)
+	if err != nil {
+		s.Log.Warn("web: no se pudo listar los grupos conocidos", "err", err.Error())
+		return nil
+	}
+	opts := make([]chatOpt, 0, len(chats))
+	for _, c := range chats {
+		opt := chatOpt{ID: strconv.FormatInt(c.ID, 10), Title: c.Title, Type: c.Type,
+			SeenTxt: fmtTime(&c.LastSeen)}
+		if name := used[opt.ID]; name != "" {
+			opt.Used, opt.UsedBy = true, name
+		}
+		opt.Current = opt.ID == current
+		opts = append(opts, opt)
+	}
+	return opts
+}
+
+// uiBack regresa la ruta interna desde la que se mandó el formulario (el
+// Referer del mismo host que el CSRF ya verificó) o /ui/ si no se puede
+// fiar. Solo se aceptan rutas /ui/…: nunca un destino arbitrario.
+func uiBack(r *http.Request) string {
+	if u, err := url.Parse(r.Header.Get("Referer")); err == nil &&
+		strings.HasPrefix(u.Path, "/ui/") {
+		return u.Path
+	}
+	return "/ui/"
+}
+
+// chatsListenUI (POST /ui/chats/listen): pone al poller a escuchar listenSecs
+// para detectar un grupo recién creado (manda /start@<bot> en él) y regresa
+// enseguida: la respuesta no espera. Solo el admin de instancia.
+func (s *Service) chatsListenUI(w http.ResponseWriter, r *http.Request) {
+	id, ok := identity.From(r.Context())
+	if !ok || !id.IsWeb() {
+		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	if !id.Admin {
+		s.prgErr(w, r, uiBack(r), identity.ErrForbidden)
+		return
+	}
+	if s.Listener != nil {
+		s.Listener.Listen(listenSecs)
+	}
+	prg(w, r, uiBack(r), "ok", "listening")
+}
+
 type teamCard struct {
 	Slug, Name, Role string
 	Pending          int
@@ -163,6 +235,7 @@ type teamPage struct {
 	IsInstance     bool // admin de instancia (además ve el chat y puede borrar)
 	IsDefault      bool
 	ChatID         string
+	Chats          []chatOpt // grupos conocidos para el select (solo instancia)
 	Members        []memberRow
 	Projects       []projectRow
 	Keys           []keyRow
@@ -191,6 +264,9 @@ func (s *Service) teamScreen(w http.ResponseWriter, r *http.Request) {
 		page.IsInstance = true
 	}
 	page.CanEdit = id.Admin || page.Role == store.RoleAdmin
+	if page.IsInstance {
+		page.Chats = s.loadChats(id, t.ChatID)
+	}
 
 	ms, err := s.Store.ListMembers(t.ID)
 	if err != nil {
@@ -234,7 +310,8 @@ func (s *Service) teamScreen(w http.ResponseWriter, r *http.Request) {
 
 	okMsg, flash := flashOf(r)
 	s.renderPage(w, http.StatusOK, "team", pageData{
-		Title: t.Name, Ok: okMsg, Flash: flash, Team: &page,
+		Title: t.Name, BotUser: s.botUsername(r.Context()),
+		Ok: okMsg, Flash: flash, Team: &page,
 	})
 }
 
@@ -248,6 +325,15 @@ type newKeyPage struct {
 
 // ---------- mutaciones ----------
 
+// chatOf resuelve el chat de un formulario de equipo (issue #31): gana el
+// chat_id escrito a mano y, si viene vacío, el grupo elegido en el select.
+func chatOf(r *http.Request) string {
+	if v := strings.TrimSpace(r.FormValue("chat_id")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(r.FormValue("chat_select"))
+}
+
 // teamCreateUI (POST /ui/teams): crear equipo; solo el admin de instancia.
 func (s *Service) teamCreateUI(w http.ResponseWriter, r *http.Request) {
 	id, ok := identity.From(r.Context())
@@ -255,7 +341,7 @@ func (s *Service) teamCreateUI(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 		return
 	}
-	t, err := s.admin.CreateTeam(id, r.FormValue("slug"), r.FormValue("name"), r.FormValue("chat_id"))
+	t, err := s.admin.CreateTeam(id, r.FormValue("slug"), r.FormValue("name"), chatOf(r))
 	if err != nil {
 		s.prgErr(w, r, "/ui/", err)
 		return
@@ -274,7 +360,7 @@ func (s *Service) teamSettingsUI(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = s.admin.UpdateTeam(id, t.ID, admin.TeamChanges{
 		Name:   strPtr(r.FormValue("name")),
-		ChatID: strPtr(r.FormValue("chat_id")),
+		ChatID: strPtr(chatOf(r)),
 	})
 	if err != nil {
 		s.prgErr(w, r, "/ui/teams/"+t.Slug, err)

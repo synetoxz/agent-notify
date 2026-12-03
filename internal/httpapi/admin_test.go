@@ -241,6 +241,58 @@ func TestAdminKeyListHasNoSecrets(t *testing.T) {
 	}
 }
 
+// El chat de un equipo es exclusivo (issue #31): crear otro equipo con el
+// mismo chat o asignarlo por PATCH responde 409.
+func TestAdminChatInUse409(t *testing.T) {
+	srv, st, _ := setupAdmin(t)
+	auth := "Bearer " + apiToken
+
+	resp, m := post(t, srv.URL+"/v1/admin/teams", auth,
+		`{"slug":"uno","name":"Uno","chat_id":"-1001234567890"}`)
+	if resp.StatusCode != 201 {
+		t.Fatalf("create uno: %d %v", resp.StatusCode, m)
+	}
+	resp, m = post(t, srv.URL+"/v1/admin/teams", auth,
+		`{"slug":"dos","name":"Dos","chat_id":"-1001234567890"}`)
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("create dos con chat ajeno: %d %v, quiero 409", resp.StatusCode, m)
+	}
+	// Dos existe sin chat (el create con chat fue rechazado).
+	resp, m = post(t, srv.URL+"/v1/admin/teams", auth, `{"slug":"dos","name":"Dos"}`)
+	if resp.StatusCode != 201 {
+		t.Fatalf("create dos sin chat: %d %v", resp.StatusCode, m)
+	}
+	resp, m = req(t, http.MethodPatch, srv.URL+"/v1/admin/teams/dos", auth,
+		`{"chat_id":"-1001234567890"}`)
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("patch dos a chat ajeno: %d %v, quiero 409", resp.StatusCode, m)
+	}
+	resp, m = req(t, http.MethodPatch, srv.URL+"/v1/admin/teams/dos", auth,
+		`{"chat_id":"-100999"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("patch dos a chat libre: %d %v, quiero 200", resp.StatusCode, m)
+	}
+	// Reparar el chat de uno a su mismo valor sigue funcionando.
+	resp, m = req(t, http.MethodPatch, srv.URL+"/v1/admin/teams/uno", auth,
+		`{"chat_id":"-1001234567890"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("patch uno a su propio chat: %d %v, quiero 200", resp.StatusCode, m)
+	}
+	// Liberar el chat de uno habilita a dos a tomarlo.
+	resp, m = req(t, http.MethodPatch, srv.URL+"/v1/admin/teams/uno", auth, `{"chat_id":""}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("limpiar chat de uno: %d %v", resp.StatusCode, m)
+	}
+	resp, m = req(t, http.MethodPatch, srv.URL+"/v1/admin/teams/dos", auth,
+		`{"chat_id":"-1001234567890"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("dos toma el chat liberado: %d %v, quiero 200", resp.StatusCode, m)
+	}
+	if tm, err := st.GetTeamBySlug("dos"); err != nil || tm.ChatID != "-1001234567890" {
+		t.Fatalf("dos = %+v, %v", tm, err)
+	}
+}
+
 // El equipo default no se puede borrar ni renombrar; sí cambiar nombre y chat.
 func TestAdminDefaultTeamProtected(t *testing.T) {
 	srv, st, _ := setupAdmin(t)

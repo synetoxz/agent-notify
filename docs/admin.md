@@ -20,7 +20,8 @@ Cada equipo es un grupo de Telegram (`chat_id`) con sus miembros, proyectos y ll
 ```
 
 - `<team>` acepta el id o el slug del equipo (en toda la CLI y la API).
-- Si aún no conoces el `chat_id`, corre `whoami` primero ([telegram-setup.md](telegram-setup.md)).
+- Si aún no conoces el `chat_id`, corre `whoami` primero ([telegram-setup.md](telegram-setup.md)) o elige el grupo desde el backoffice ([backoffice.md](backoffice.md#dar-de-alta-un-equipo-con-su-grupo-desde-la-web-issue-31)).
+- **El `chat_id` es exclusivo (issue #31):** un grupo de Telegram no puede ser el chat de dos equipos. `team create`/`team update` fallan con **HTTP 409** (`error: … ya lo usa otro equipo`; la CLI imprime ese mensaje y sale con 1) si el chat ya lo usa otro equipo. Antes no se validaba: dos equipos podían compartir grupo y los temas (threads) se mezclaban. Quedar sin chat (`""`) siempre está permitido.
 - `team delete` borra en cascada los miembros, proyectos y llaves del equipo.
 - El equipo `default` no se puede borrar ni renombrar: recibe lo que envía el token admin y el arranque lo completa desde el `.env`. Sí puedes cambiar su nombre visible y su chat.
 

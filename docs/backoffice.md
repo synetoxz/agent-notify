@@ -52,6 +52,34 @@ La sesión web **no** sirve para el API (`/v1/*`, `/notify`, `/questions`,
 | `/ui/` | Los equipos que puedes ver y, por cada uno, preguntas pendientes, llaves activas y la última vez que se usó una (`last_used_at`). El admin de instancia ve **todos** los equipos y el formulario de crear equipo |
 | `/ui/teams/{team}` | El equipo: miembros, proyectos (con el tema al que se enruta) y llaves, con formularios según tu rol |
 
+### Dar de alta un equipo con su grupo desde la web (issue #31)
+
+Antes había que sacar el `chat_id` con `atc whoami` desde la CLI. Ahora, en el
+formulario de **crear equipo** (y en **Configuración del equipo** para cambiar
+el chat), el admin de instancia ve un `<select>` con los **grupos que el bot
+ya vio** (`seen_chats`, solo de tipo `group`/`supergroup`; los privados y los
+canales no aparecen), del más reciente al más viejo, con el título, el tipo y
+los **ya asignados a otro equipo marcados** con su nombre. Los títulos van
+escapados por `html/template`.
+
+El formulario también acepta **escribir el `chat_id` a mano**; si llenas ambos
+campos, **gana el texto**.
+
+No puedes asignar a un equipo un grupo que ya es el chat de otro: el servidor
+lo valida (`ErrChatInUse`) y responde el mensaje fijo *"Ese chat de Telegram
+ya lo usa otro equipo"*. Esta regla también aplica al API (409) y a la CLI
+(ver [admin.md](admin.md)).
+
+#### Botón "Buscar grupos"
+
+Si el grupo es recién creado y el bot todavía no lo vio, presiona
+**Buscar grupos**: el bot se pone a **escuchar 30 s** (lo mismo que hace
+`atc whoami`), y en ese rato le mandas `/start@<usuario de tu bot>` dentro del
+grupo nuevo. Recarga la página y el grupo aparece en la lista. El botón no
+hace que esperes: responde enseguida con las instrucciones y la escucha corre
+en el poller del servicio. Solo el admin de instancia puede usarlo (los demás
+reciben 403).
+
 ### Permisos (se aplican en el servidor)
 
 Los permisos se revisan en cada request; esconder botones no es la defensa: un
@@ -63,6 +91,8 @@ miembro del equipo, para no delatar que existe). La lógica vive en
 |---|---|---|---|
 | Ver equipos y su contenido | Todos | Solo el suyo | Solo el suyo |
 | Crear / borrar equipos, cambiar su chat o slug | Sí | No | No |
+| Ver la lista de grupos conocidos y elegir el chat de un equipo | Sí | No | No |
+| `POST /ui/chats/listen` ("Buscar grupos") | Sí (403 para los demás) | No | No |
 | Agregar / editar / quitar miembros | Sí | Solo en su equipo | No |
 | Agregar / editar / quitar proyectos | Sí | Solo en su equipo | No |
 | Crear / revocar llaves | Sí | Solo en su equipo | No |

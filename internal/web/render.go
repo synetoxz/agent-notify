@@ -85,6 +85,11 @@ type pageData struct {
 	// Pantalla de inicio: equipos visibles con pendientes y llaves.
 	Teams []teamCard
 
+	// Grupos conocidos para el select de los formularios de equipo (issue
+	// #31): en el inicio para crear equipo; en la pantalla del equipo va en
+	// Team.Chats.
+	Chats []chatOpt
+
 	// Pantalla de un equipo.
 	Team *teamPage
 

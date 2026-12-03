@@ -287,9 +287,15 @@ type SeenUser struct {
 }
 
 func (s *Store) SeeChat(id int64, title, typ string) error {
+	return s.SeeChatAt(id, title, typ, time.Now())
+}
+
+// SeeChatAt igual que SeeChat pero con la hora explícita (el backoffice lista
+// los grupos ordenados por ella; así se puede fijar en pruebas).
+func (s *Store) SeeChatAt(id int64, title, typ string, lastSeen time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO seen_chats(id, title, type, last_seen) VALUES(?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET title = excluded.title, type = excluded.type, last_seen = excluded.last_seen`,
-		id, title, typ, time.Now().Unix())
+		id, title, typ, lastSeen.UTC().Unix())
 	return err
 }
 

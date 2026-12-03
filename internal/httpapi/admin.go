@@ -111,6 +111,8 @@ func adminErr(w http.ResponseWriter, log *slog.Logger, err error) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+	case errors.Is(err, admin.ErrChatInUse):
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrConflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 	case errors.Is(err, store.ErrNotFound):

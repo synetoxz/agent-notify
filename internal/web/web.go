@@ -50,12 +50,21 @@ type BotInfo interface {
 	GetMe(ctx context.Context) (telegram.User, error)
 }
 
+// Listener pone al poller a escuchar updates unos segundos aunque no haya
+// preguntas pendientes (issue #31, "Buscar grupos"). Lo implementa
+// *ask.Poller con Listen. Se inyecta aparte para poder probar el backoffice
+// sin poller.
+type Listener interface {
+	Listen(d time.Duration)
+}
+
 type Deps struct {
 	Store     *store.Store
 	Sender    Sender         // nil: los códigos no se pueden mandar (el login queda inutilizable)
 	Bot       BotInfo        // nil: la ayuda no menciona al @usuario del bot
 	Admins    map[int64]bool // admins de instancia (TELEGRAM_ALLOWED_USER_IDS)
 	Ask       *ask.Service   // nil (tests): las preguntas se ven pero no se pueden responder desde la web
+	Listener  Listener       // nil (tests): el botón "Buscar grupos" no escucha
 	PublicURL string         // ATC_PUBLIC_URL (scheme+host) para CSRF y Secure de cookies
 	Now       func() time.Time
 	Log       *slog.Logger
@@ -121,6 +130,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("POST /ui/questions/{id}/answer", post(s.questionAnswerUI))
 	mux.Handle("GET /ui/audit", get(s.auditScreen))
 	mux.Handle("POST /ui/teams", post(s.teamCreateUI))
+	mux.Handle("POST /ui/chats/listen", post(s.chatsListenUI))
 	mux.Handle("POST /ui/teams/{team}/settings", post(s.teamSettingsUI))
 	mux.Handle("POST /ui/teams/{team}/delete", post(s.teamDeleteUI))
 	mux.Handle("POST /ui/teams/{team}/members", post(s.memberAddUI))

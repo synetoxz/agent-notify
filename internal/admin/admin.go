@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"atc/internal/identity"
@@ -29,6 +30,11 @@ var ErrDefaultProtected = errors.New("el equipo default no se puede borrar ni re
 
 // ErrLastAdmin: la mutación dejaría al equipo sin ningún miembro admin.
 var ErrLastAdmin = errors.New("el equipo necesita al menos un miembro con rol admin; agrega otro admin antes de quitar o degradar a este")
+
+// ErrChatInUse: asignar a un equipo un chat (grupo) que ya usa otro equipo.
+// Un grupo de Telegram solo puede ser el chat de un equipo a la vez (issue
+// #31). El API responde 409 y la web muestra el mensaje fijo.
+var ErrChatInUse = errors.New("ese chat de Telegram ya lo usa otro equipo")
 
 // Acciones que can() revisa.
 const (
@@ -168,10 +174,46 @@ type TeamChanges struct {
 	ChatID *string
 }
 
-// CreateTeam crea un equipo. Solo el admin de instancia.
+// chatEnUso regresa el nombre del equipo que ya usa chatID ("" si ninguno),
+// excluyendo al equipo except (para poder reasignar su propio chat).
+func (s *Service) chatEnUso(chatID, except string) (string, error) {
+	teams, err := s.Store.ListTeams()
+	if err != nil {
+		return "", err
+	}
+	for _, t := range teams {
+		if t.ChatID == chatID && t.ID != except {
+			return t.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// revisaChat: un chat no vacío no puede estar asignado a otro equipo.
+func (s *Service) revisaChat(chatID, except string) error {
+	// Misma normalización que store (Team.valida): " -100…" es el mismo chat.
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" {
+		return nil
+	}
+	owner, err := s.chatEnUso(chatID, except)
+	if err != nil {
+		return err
+	}
+	if owner != "" {
+		return fmt.Errorf("%w: es el chat de %q", ErrChatInUse, owner)
+	}
+	return nil
+}
+
+// CreateTeam crea un equipo. Solo el admin de instancia. El chat (si se da)
+// no puede ser el de otro equipo (ErrChatInUse).
 func (s *Service) CreateTeam(id identity.Identity, slug, name, chatID string) (*store.Team, error) {
 	if !id.Admin {
 		return nil, fmt.Errorf("%w: solo el administrador de la instancia puede crear equipos", identity.ErrForbidden)
+	}
+	if err := s.revisaChat(chatID, ""); err != nil {
+		return nil, err
 	}
 	t := &store.Team{Slug: slug, Name: name, ChatID: chatID}
 	if err := s.Store.CreateTeam(t, s.now()); err != nil {
@@ -194,6 +236,11 @@ func (s *Service) UpdateTeam(id identity.Identity, ref string, ch TeamChanges) (
 	}
 	if err := can(id, t.ID, ActTeamUpdate); err != nil {
 		return nil, err
+	}
+	if ch.ChatID != nil {
+		if err := s.revisaChat(*ch.ChatID, t.ID); err != nil {
+			return nil, err
+		}
 	}
 	if ch.Slug != nil {
 		if t.Slug == DefaultSlug && *ch.Slug != DefaultSlug {
@@ -223,6 +270,41 @@ func (s *Service) UpdateTeam(id identity.Identity, ref string, ch TeamChanges) (
 	}
 	s.audit(id, t.ID, "team.update", t.Slug, detail)
 	return t, nil
+}
+
+// KnownChats (issue #31) lista los grupos que el bot ya vio (seen_chats de
+// tipo group/supergroup; excluye private y channel), del más reciente al más
+// viejo (Seen ya ordena por last_seen desc), junto con el nombre del equipo
+// que ya usa cada chat_id ("" = libre). Solo el admin de instancia.
+func (s *Service) KnownChats(id identity.Identity) ([]store.SeenChat, map[string]string, error) {
+	if !id.Admin {
+		return nil, nil, fmt.Errorf("%w: solo el administrador de la instancia puede ver los grupos conocidos", identity.ErrForbidden)
+	}
+	chats, _, err := s.Store.Seen()
+	if err != nil {
+		return nil, nil, err
+	}
+	groups := make([]store.SeenChat, 0, len(chats))
+	for _, c := range chats {
+		if c.Type == "group" || c.Type == "supergroup" {
+			groups = append(groups, c)
+		}
+	}
+	teams, err := s.Store.ListTeams()
+	if err != nil {
+		return nil, nil, err
+	}
+	used := map[string]string{}
+	for _, t := range teams {
+		// ListaTeams ordena por slug: si dos equipos viejos comparten chat
+		// (antes no se validaba), gana el primero y la marca es estable.
+		if t.ChatID != "" {
+			if _, ok := used[t.ChatID]; !ok {
+				used[t.ChatID] = t.Name
+			}
+		}
+	}
+	return groups, used, nil
 }
 
 // DeleteTeam borra el equipo (y sus miembros, proyectos y llaves, por el

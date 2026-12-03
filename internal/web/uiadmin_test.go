@@ -104,9 +104,9 @@ type roles struct {
 	team, otro    *store.Team
 }
 
-func setupRoles(t *testing.T) (*env, *roles) {
+func setupRoles(t *testing.T, opts ...option) (*env, *roles) {
 	t.Helper()
-	e := newEnv(t)
+	e := newEnv(t, opts...)
 	r := &roles{}
 	r.team = mkTeam(t, e, "equipo", "Equipo Uno")
 	r.otro = mkTeam(t, e, "otro", "Equipo Dos")
